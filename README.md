@@ -103,3 +103,29 @@ Choose a task to review its chronological timeline, AI usage and last browser ca
 Choose a model supporting native required function calls through the Vercel AI SDK. Ainella supplies Zod schemas for allowed tools, hands tool results back to the model, and executes at most one action per model step. The outer MCP interface is unchanged. Plain-text model output never triggers an action. Three consecutive invalid tool requests stop the job. Activity records distinguish missing calls, unknown tools, invalid arguments, truncation and provider failures. Usage totals omit unavailable metrics.
 
 Planning can save investigated scenarios. Implementation and repair can also verify linked tests. Coverage and interactive runs cannot write project files. Each job caches file reads until a write to that file or test verification. The snapshot tool refreshes observations without navigating again.
+
+## Editing and deleting scenarios and tests
+
+Use `test_list` to find the scenario ID. Call `test_edit` or `test_delete` with that ID and an explicit `target`. Poll `job_status` using the returned job ID. Both tools use the repository's normal branch and auto-commit settings. They never push. Start with a clean checkout.
+
+| Target | Edit | Delete |
+| --- | --- | --- |
+| `scenario` | Change YAML fields while preserving the ID and test link | Remove only the YAML. Any linked code stays in the repository and can no longer be managed through that scenario ID. |
+| `test` | Change one linked Playwright declaration | Remove that declaration and clear the YAML implementation link. The scenario can be implemented again. |
+| `both` | Update the YAML and linked declaration together | Remove the YAML and the linked declaration together. |
+
+For a natural-language request, pass an objective to `test_edit`.
+
+```json
+{"id":"checkout","target":"both","objective":"Update the expected page heading and its assertion to Secure checkout."}
+```
+
+For direct edits, omit the objective. Supply `changes` for scenario fields, `testSource` for a single complete replacement test declaration, or both for a combined edit. Arrays and objects replace the entire field. Null removes an optional field.
+
+```json
+{"id":"checkout","target":"scenario","changes":{"priority":"high","tags":["checkout","regression"]}}
+```
+
+Test operations require one static Playwright test title containing the scenario ID as a distinct token in the linked .spec.ts file. Ambiguous matches are rejected. The rest of the spec, including shared imports and fixtures, stays in place. Test edits run verification in the selected environment. Failed verification restores the edited files. Scenario-only edits validate YAML without running Playwright.
+
+To delete, first call `test_delete` with `{"id":"checkout","target":"both"}`. Review the job's output with the user. After approval, repeat the call with the same ID and target and set `confirm` to the returned `output.token`. The latest preview is valid for five minutes and tied to the reviewed checkout. Deleting a scenario or test preserves historical job records.

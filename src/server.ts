@@ -1,3 +1,4 @@
+import { editTarget, deleteTarget, target } from "./maintenance.ts";
 import { managerInstructions, delegationDescriptions } from "./instructions.ts";
 import { listCredentials } from "./credentials.ts";
 import Fastify from "fastify";
@@ -89,15 +90,23 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
     c.repoMode === "remote" &&
     !a.resuming &&
     get("url") &&
-    (["test_planning", "test_implementation", "test_fix_update"].includes(
-      tool,
-    ) ||
+    ([
+      "test_planning",
+      "test_implementation",
+      "test_fix_update",
+      "test_edit",
+      "test_delete",
+    ].includes(tool) ||
       (tool === "setup_project" &&
         !get("files", []).length &&
         !get("draftBranch")))
   )
     await c.sync();
   switch (tool) {
+    case "test_edit":
+      return editTarget(a, j.id, signal);
+    case "test_delete":
+      return deleteTarget(a, signal);
     case "setup_repository": {
       const inventory = await c.setup(a.url, a.base);
       try {
@@ -185,6 +194,31 @@ const schemas: Record<string, any> = {
   project_settings: { autoCommit: z.boolean() },
   test_planning: task,
   test_implementation: test,
+  test_edit: {
+    ...test,
+    target,
+    objective: task.objective.optional(),
+    changes: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        "Explicit top-level YAML fields; null removes a field. Omit when using objective.",
+      ),
+    testSource: str
+      .optional()
+      .describe(
+        "Explicit replacement for just one test declaration. Omit when using objective.",
+      ),
+  },
+  test_delete: {
+    id: str,
+    target,
+    confirm: str
+      .optional()
+      .describe(
+        "Omit to preview. After user approval repeat with the same id, target and returned token.",
+      ),
+  },
   test_fix_update: test,
   test_run: test,
   test_list: { query: str.optional() },
@@ -349,6 +383,9 @@ app.post("/mcp", async (req, res) => {
             : (delegationDescriptions[name] ??
                 name.replaceAll("_", " ") + ".") +
               " Poll job_status for returned jobId. Never send secrets.",
+        ...(name === "test_delete"
+          ? { annotations: { destructiveHint: true, readOnlyHint: false } }
+          : {}),
         inputSchema,
       },
       async (a: any) => {

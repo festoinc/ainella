@@ -356,10 +356,12 @@ export function score(s: any, values: number[]) {
 export async function index() {
   const paths = (
     await git("ls-files", "--cached", "--others", "--exclude-standard")
-  ).split("\n");
+  )
+    .split("\n")
+    .filter((p) => p && existsSync(resolve(root, p)));
   const rows = paths
     .filter((p) => /^\.ainella\/scenarios\/.*\.ya?ml$/.test(p))
-    .map((path) => ({ path, ...scenario.parse(parse(read(path))) }));
+    .map((path) => ({ ...scenario.parse(parse(read(path))), path }));
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error("Duplicate scenario");
   db.exec("delete from scenarios");

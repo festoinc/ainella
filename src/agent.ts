@@ -32,7 +32,7 @@ import {
   scenario,
   data,
 } from "./core.ts";
-function model(sessionId: string) {
+export function model(sessionId: string) {
   const id = env.AI_MODEL!;
   if (!id) throw Error("Set AI_MODEL");
   switch (env.AI_PROVIDER) {
@@ -61,6 +61,15 @@ function model(sessionId: string) {
     default:
       return openai(id);
   }
+}
+export async function verifyTest(
+  args: { id: string },
+  signal: AbortSignal,
+  jobId: string,
+) {
+  const output = await agent({ id: jobId, tool: "verify_edit", args }, signal);
+  if (output.result !== "passed")
+    throw Error(output.error || "Playwright verification failed");
 }
 export async function agent(job: any, signal: AbortSignal) {
   const project = get("project");
@@ -159,10 +168,9 @@ async function runJob(
     "test_implementation",
     "test_fix_update",
   ].includes(tool);
-  const languageModel =
-    tool === "test_run" && s.mode === "automated"
-      ? undefined
-      : model(args.sessionId ?? id);
+  const runLinked =
+    tool === "verify_edit" || (tool === "test_run" && s.mode === "automated");
+  const languageModel = runLinked ? undefined : model(args.sessionId ?? id);
   if (changing && !args.resuming) await branch();
   const meta = {
     revision: (await status())?.head,
@@ -195,9 +203,18 @@ async function runJob(
     await exec("tsc", "--noEmit");
     if (JSON.parse(read("package.json")).scripts?.lint)
       await run(pm, ["run", "lint"], signal);
-    return exec("playwright", "test", p, "--grep", s.id, "--reporter=list");
+    return exec(
+      "playwright",
+      "test",
+      p,
+      "--grep",
+      "(?:^|[^\\w-])" + s.id + "(?=$|[^\\w-])",
+      "--reporter=list",
+    );
   };
-  if (tool === "test_run" && s.mode === "automated") {
+  if (runLinked) {
+    if (!s?.implementation?.file)
+      throw Error("No linked test. Use test_implementation first.");
     log(id, "Running automated Playwright test", {
       kind: "action",
       op: "verify",

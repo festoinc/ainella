@@ -12,9 +12,24 @@ Object.assign(process.env, {
   DATA_DIR: dir,
   WORKSPACE: dir,
   AINELLA_ACCESS_TOKEN: token,
-  REPO: "remote",
+  REPO: "local",
+  AINELLA_AUTO_COMMIT: "true",
 });
-const { put, log, db } = await import("../src/core.ts");
+const { put, log, db, initializeWorkspace, write, commit } =
+  await import("../src/core.ts");
+await initializeWorkspace();
+write(
+  ".ainella/scenarios/demo.yaml",
+  JSON.stringify({
+    id: "demo",
+    title: "Demo",
+    feature: "Shop",
+    surface: "ui",
+    mode: "manual",
+    steps: [{ action: "Open" }],
+  }),
+);
+await commit();
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
@@ -135,6 +150,32 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log("Activity checks passed");
+  const invoke = async (name, args) => {
+    const response = await rpc("tools/call", { name, arguments: args });
+    assert(!response.isError, response.content[0].text);
+    return JSON.parse(response.content[0].text);
+  };
+  const taskResult = async (name, args) => {
+    const { jobId } = await invoke(name, args);
+    for (let i = 0; i < 100; i++) {
+      const job = await invoke("job_status", { id: jobId });
+      if (job.status === "completed") return job.output;
+      assert.notEqual(job.status, "failed", job.error);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw Error("Job timed out");
+  };
+  const selection = { id: "demo", target: "scenario" };
+  await taskResult("test_edit", {
+    ...selection,
+    changes: { title: "Updated" },
+  });
+  const preview = await taskResult("test_delete", selection);
+  assert.equal(preview.title, "Updated");
+  assert.equal((await invoke("test_list", {})).length, 1);
+  await taskResult("test_delete", { ...selection, confirm: preview.token });
+  assert.equal((await invoke("test_list", {})).length, 0);
+  console.log("MCP edit and delete checks passed");
 } finally {
   if (child.exitCode === null) {
     child.kill();

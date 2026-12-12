@@ -129,6 +129,18 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       result: "failed",
       total: 70,
     });
+    const { editTarget } = await import("../src/maintenance.ts");
+    queue.push({ op: "edit", scenarioPatch: "title: Checkout page" });
+    await editTarget(
+      {
+        id: "checkout",
+        target: "scenario",
+        objective: "Rename to Checkout page",
+      },
+      "rename",
+      AbortSignal.timeout(20000),
+    );
+    expect(c.search()[0].title).toBe("Checkout page");
     if (process.env.TEST_INSTALL) {
       const path = "tests/ui/checkout.spec.ts";
       queue.push(
@@ -153,6 +165,19 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       );
       process.env.AINELLA_MAX_AGENT_STEPS = "5";
       await execute("test_implementation");
+      queue.push({
+        op: "edit",
+        testSource:
+          "test('checkout heading',async({page,request})=>{await page.goto('/');await expect(page.getByRole('heading')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy()})",
+      });
+      const edit = await editTarget(
+        { id: "checkout", target: "test", objective: "Use role locator" },
+        "update",
+        AbortSignal.timeout(90000),
+      );
+      expect(edit.verified).toBe(true);
+      expect(c.read(path)).toContain("getByRole");
+
       expect(await execute("test_run")).toMatchObject({ result: "passed" });
     }
     vi.stubEnv("QA_PASSWORD", "host-only-secret");
