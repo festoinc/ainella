@@ -56,3 +56,27 @@ jobs:
         run: |
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
+      - name: Keep only the latest published release and its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="build-$GITHUB_SHA"
+          latest=$(gh api "$repo/releases/latest")
+          jq -e --arg tag "$tag" '
+            .tag_name == $tag and
+            ([.assets[] | select(.state == "uploaded" and .size > 0) | .name]
+              | contains(["ainella-linux-amd64.tar.gz", "SHA256SUMS"]))
+          ' <<< "$latest" >/dev/null
+          # Snapshot every page before deletion so pagination cannot skip releases.
+          gh api --paginate "$repo/releases?per_page=100" |
+            jq -r --argjson latest "$latest" '
+              .[] | select(.draft == false and .id != $latest.id and
+                .published_at < $latest.published_at) | .id
+            ' > "$RUNNER_TEMP/older-releases"
+          while read -r id; do
+            echo "Deleting previous GitHub release $id and its assets"
+            gh api --method DELETE "$repo/releases/$id"
+          done < "$RUNNER_TEMP/older-releases"
