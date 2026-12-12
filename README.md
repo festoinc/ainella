@@ -2,6 +2,21 @@
 
 Local QA agent for one developer and one trusted TypeScript Playwright repository. The MCP server accepts actions and the React dashboard displays local results. This is a development preview.
 
+## Download the Docker image
+
+The [publish workflow](https://github.com/festoinc/ainella/actions/workflows/docker.yml) builds Linux amd64 images on main and checks Chromium and server startup. Download the [latest release](https://github.com/festoinc/ainella/releases/latest) without a registry login. Run these commands in the repository directory after configuring .env as described below.
+
+```sh
+release=https://github.com/festoinc/ainella/releases/latest/download
+curl -fLO "$release/ainella-linux-amd64.tar.gz"
+curl -fLO "$release/SHA256SUMS"
+sha256sum -c SHA256SUMS
+docker load -i ainella-linux-amd64.tar.gz
+docker compose up -d --no-build --pull never
+```
+
+The workflow also pushes `ghcr.io/festoinc/ainella:latest` and a tag matching the full Git commit SHA. Registry access depends on package visibility.
+
 ## Start
 
 Copy .env.example to .env and supply a long random AINELLA_ACCESS_TOKEN, AI_MODEL and matching provider credential. Supported AI_PROVIDER values are openai (OPENAI_API_KEY), anthropic (ANTHROPIC_API_KEY), google (GOOGLE_GENERATIVE_AI_API_KEY), opencode-go (OPENCODE_GO_API_KEY) and compatible (AI_BASE_URL and AI_API_KEY). GIT_TOKEN is optional for public reads and uses HTTPS Basic authentication with username x-access-token. Supply QA_ variables for disposable staging credentials.
