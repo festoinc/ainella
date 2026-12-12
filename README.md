@@ -92,8 +92,14 @@ Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `G
 {"profiles":[{"name":"standard_user","configured":true},{"name":"admin","configured":true}]}
 ```
 
-A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority. The agent can use `{{QA_USERNAME}}` and `{{QA_PASSWORD}}` in form fills and API body or header values. Automated tests can read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`. Only mount test credentials in trusted environments since repository code executes in the container.
+A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. In a single-environment project, Ainella can also select the only configured account when the sole role’s `credentialsRef` matches its name. The agent can use `{{QA_USERNAME}}` and `{{QA_PASSWORD}}` in form fills and API body or header values. Automated tests can read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`. Only mount test credentials in trusted environments since repository code executes in the container.
 
 ## Activity
 
 Choose a task to review its chronological timeline, AI usage and last browser capture. Use View capture for a historical step and Return to latest to resume automatic preview updates. Artifacts lists saved files, execution results and captures. Technical logs show event records without raw model responses or credential values supplied to browser tools. The dashboard refreshes every 3.5 seconds and shows local times. Historical jobs retain only the screenshots and usage data originally recorded.
+
+## Agent tool calling
+
+Choose a model supporting native required function calls through the Vercel AI SDK. Ainella supplies Zod schemas for allowed tools, hands tool results back to the model, and executes at most one action per model step. The outer MCP interface is unchanged. Plain-text model output never triggers an action. Three consecutive invalid tool requests stop the job. Activity records distinguish missing calls, unknown tools, invalid arguments, truncation and provider failures. Usage totals omit unavailable metrics.
+
+Planning can save investigated scenarios. Implementation and repair can also verify linked tests. Coverage and interactive runs cannot write project files. Each job caches file reads until a write to that file or test verification. The snapshot tool refreshes observations without navigating again.

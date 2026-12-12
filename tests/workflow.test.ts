@@ -6,8 +6,10 @@ import { execFileSync } from "node:child_process";
 test("empty repository, live planning, evaluation, reviewed push", async () => {
   const dir = mkdtempSync(tmpdir() + "/ainella-");
   const queue: any[] = [];
-  let authenticated = false;
-  const http = createServer((req, res) => {
+  let authenticated = false,
+    callCount = 0;
+  const prompts: any[] = [];
+  const http = createServer(async (req, res) => {
     if (req.url === "/profile") {
       authenticated =
         req.headers["x-user"] === "fake-account" &&
@@ -15,6 +17,18 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       return res.end("fake-secret");
     }
     if (req.method === "GET") return res.end("<h1>Checkout</h1>");
+    let body = "";
+    for await (const part of req) body += part;
+    prompts.push(JSON.parse(body));
+    const entry = queue.shift();
+    const actions = Array.isArray(entry) ? entry : [entry];
+    const calls = actions
+      .filter((a) => a?.op)
+      .map(({ op, ...input }) => ({
+        id: "call_" + ++callCount,
+        type: "function",
+        function: { name: op, arguments: JSON.stringify(input) },
+      }));
     res.setHeader("content-type", "application/json");
     res.end(
       JSON.stringify({
@@ -23,9 +37,10 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
             index: 0,
             message: {
               role: "assistant",
-              content: JSON.stringify(queue.shift()),
+              content: calls.length ? null : "Unexpected plain text",
+              tool_calls: calls.length ? calls : undefined,
             },
-            finish_reason: "stop",
+            finish_reason: calls.length ? "tool_calls" : "stop",
           },
         ],
         usage: { prompt_tokens: 2, completion_tokens: 2 },
@@ -89,6 +104,18 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       );
     await execute("test_planning");
     expect(c.search("orders")).toHaveLength(1);
+    expect(prompts[0].tool_choice).toBe("required");
+    expect(prompts[0].tools.map((t: any) => t.function.name)).toContain(
+      "write",
+    );
+    expect(prompts[0].tools.map((t: any) => t.function.name)).not.toContain(
+      "verify",
+    );
+    expect(
+      prompts[1].messages.some(
+        (m: any) => m.role === "tool" && m.content.includes("Checkout"),
+      ),
+    ).toBe(true);
     queue.push(
       { op: "navigate", url },
       {
@@ -134,6 +161,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       "accounts:\n  sample: {username: fake-account, password: fake-secret}",
     );
     queue.push(
+      { op: "read", path: "package.json" },
       { action: "oops" },
       {
         op: "api",
@@ -151,14 +179,64 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       args: { credentialProfile: "sample" },
     };
     await agent(profileJob, AbortSignal.timeout(30000));
+    expect(
+      prompts
+        .at(-1)
+        .messages.some(
+          (m: any) =>
+            m.role === "tool" && m.content.includes("playwright test"),
+        ),
+    ).toBe(true);
     expect(authenticated).toBe(true);
+    expect(JSON.stringify(prompts.at(-1))).not.toMatch(
+      /fake-secret|fake-account/,
+    );
+    expect(prompts.at(-1).tools.map((t: any) => t.function.name)).not.toContain(
+      "write",
+    );
     const activity = c.activity(profileJob.id);
-    expect(activity.filter((e) => e.detail.kind === "usage")).toHaveLength(3);
+    expect(activity.filter((e) => e.detail.kind === "usage")).toHaveLength(4);
     expect(activity.filter((e) => e.detail.kind === "error")).toHaveLength(1);
     expect(JSON.stringify(activity)).not.toMatch(
       /fake-secret|fake-account|undefined/,
     );
     expect(c.activity("job").some((e) => e.detail.shot)).toBe(true);
+    vi.stubEnv("AINELLA_MAX_AGENT_STEPS", "6");
+    queue.push(
+      { op: "write", path: "unauthorized.ts", content: "must not run" },
+      { op: "read", path: 11 },
+      [
+        { op: "read", path: "fixtures/test.ts" },
+        { op: "finish", summary: "premature" },
+      ],
+      { op: "read", path: "fixtures/test.ts" },
+      { op: "finish", summary: "reviewed" },
+    );
+    expect(
+      await agent(
+        { ...profileJob, id: "recovery" },
+        AbortSignal.timeout(30000),
+      ),
+    ).toMatchObject({ summary: "reviewed" });
+    const recovery = c.activity("recovery");
+    expect(
+      recovery
+        .filter((e) => e.detail.kind === "error")
+        .map((e) => e.detail.category),
+    ).toEqual(["unsupported_tool", "invalid_arguments"]);
+    expect(
+      recovery.filter(
+        (e) => e.detail.kind === "action" && e.detail.op === "read",
+      ),
+    ).toHaveLength(1);
+    expect(() => c.read("unauthorized.ts")).toThrow();
+    queue.push({}, {}, {});
+    await expect(
+      agent({ ...profileJob, id: "no-tools" }, AbortSignal.timeout(30000)),
+    ).rejects.toThrow("Three consecutive invalid tool requests");
+    expect(
+      c.activity("no-tools").filter((e) => e.detail.category === "no_call"),
+    ).toHaveLength(3);
     vi.stubEnv("AI_PROVIDER", "opencode-go");
     vi.stubEnv("AI_MODEL", "kimi-k3");
     vi.stubEnv("OPENCODE_GO_API_KEY", "");
