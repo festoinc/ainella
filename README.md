@@ -50,7 +50,7 @@ The connecting assistant manages the request. Ainella performs discovery, planni
 
 > Before QA work, call Ainella’s how_to_work_with_this_mcp. Delegate the objective to Ainella, monitor its job and summarize its results. Leave browser inspection, API discovery and test code to Ainella.
 
-Poll job_status with the returned jobId as id. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
+Call `job_status` with the returned jobId as id. Poll only while `shouldPoll` is true and respect `pollAfterMs`. On `waiting_for_input`, stop polling, show the top-level `question`, then send the answer to `job_resume` and follow only its new jobId. The original job records `resumedJobId`. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
 1. In remote mode, call setup_repository with a clean HTTPS url. Empty remotes get a starter framework. Use one persistent workspace per remote.
 2. Call setup_project with a config object like the following. All configured origins must be approved, including any external login or resource origins. Only GET, HEAD and OPTIONS are enabled for agent exploration by default. Allow additional methods only on disposable test environments.
@@ -92,7 +92,7 @@ Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `G
 {"profiles":[{"name":"standard_user","configured":true},{"name":"admin","configured":true}]}
 ```
 
-A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. Ainella receives a list of profile names and configuration flags from `credentials.yaml`. For one environment and one configured profile, it can select that profile when there is no conflicting role mapping. Use an explicit profile for multiple accounts. Browser and API tools use `{{credentials.username}}` and `{{credentials.password}}`. Ainella resolves them at execution time. For compatibility, existing Playwright tests still receive the selected YAML values through temporary child-process variables. Host login environment variables are ignored. Only mount test credentials in trusted environments since repository code executes in the container.
+A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. Ainella receives a list of profile names and configuration flags from `credentials.yaml`. For one environment and one configured profile, it can select that profile when there is no conflicting role mapping. Use an explicit profile for multiple accounts. Browser and API tools use `{{credentials.username}}` and `{{credentials.password}}`. Ainella resolves them at execution time. Never paste these placeholders into TypeScript. In generated specs read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`, check both values exist and pass those variables to Playwright. Ainella supplies them only to the Playwright child process from the selected YAML account. Host login environment variables are ignored. Only mount test credentials in trusted environments since repository code executes in the container.
 
 ## Activity
 
@@ -102,7 +102,15 @@ Choose a task to review its chronological timeline, AI usage and last browser ca
 
 Choose a model supporting native required function calls through the Vercel AI SDK. Ainella supplies Zod schemas for allowed tools, hands tool results back to the model, and executes at most one action per model step. The outer MCP interface is unchanged. Plain-text model output never triggers an action. Three consecutive invalid tool requests stop the job. Activity records distinguish missing calls, unknown tools, invalid arguments, truncation and provider failures. Usage totals omit unavailable metrics.
 
-Planning can save investigated scenarios. Implementation and repair can also verify linked tests. Coverage and interactive runs cannot write project files. Each job caches file reads until a write to that file or test verification. The snapshot tool refreshes observations without navigating again.
+Planning can save investigated scenarios. Implementation and repair can also verify linked tests. Coverage and interactive runs cannot write project files. Each job caches file reads until a write to that file. The snapshot tool refreshes observations without navigating again.
+
+## Verification and stopping conditions
+
+Use separate role, name and exact fields for interactive click and fill operations, or a label for password fields. CSS selectors remain available as a fallback.
+
+After a change, verification checks the link and scenario ID, runs type and lint checks and reads the Playwright JSON report. The linked test must actually pass. Skips, expected failures, flaky results and missing matches cannot complete verification. The agent receives sanitized failure details with assertion output and source locations when available. It does not need to generate extra evidence files.
+
+A successful verification of an implementation or repair ends the job immediately and follows the configured auto-commit policy. Each job allows one initial verification and up to three repairs. A repeated code fingerprint, a duplicate unchanged write, two identical failures of an operation or a fourth consecutive identical browser action stop the loop. Failed jobs retain uncommitted changes for inspection.
 
 ## Editing and deleting scenarios and tests
 

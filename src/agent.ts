@@ -1,6 +1,14 @@
 import { listCredentials, profileSecrets } from "./credentials.ts";
 import { profileContext } from "./core.ts";
-import { qaTools, describe } from "./actions.ts";
+import {
+  AttemptLimits,
+  LimitError,
+  runPlaywright,
+  diagnostic,
+  credentialGuidance,
+  validateSource,
+} from "./verification.ts";
+import { qaTools, describe, locatorFor } from "./actions.ts";
 import { randomUUID } from "node:crypto";
 import { copyFile } from "node:fs/promises";
 import { generateText, ToolChoiceViolationError, type ModelMessage } from "ai";
@@ -177,40 +185,39 @@ async function runJob(
     hash: s && createHash("sha256").update(JSON.stringify(s)).digest("hex"),
     model: env.AI_MODEL,
   };
+  let installed = false;
   const verify = async (p: string) => {
+    if (!p)
+      throw Error(
+        "Link implementation.file in the saved scenario before verification.",
+      );
     if (
       p.startsWith("-") ||
       !/^[\w./-]+\.spec\.ts$/.test(p) ||
       !read(p).includes(s.id)
     )
       throw Error("Expected spec referencing scenario id");
+    validateSource(read(p));
     const pm = existsSync(file("pnpm-lock.yaml")) ? "pnpm" : "npm";
-    await run(
-      pm,
-      [
-        "install",
-        "--ignore-scripts",
-        ...(pm === "npm" ? ["--no-package-lock"] : []),
-      ],
-      signal,
-    );
-    const exec = (bin: string, ...a: string[]) =>
-      run("./node_modules/.bin/" + bin, a, signal, undefined, {
-        BASE_URL: target.webUrl,
-        API_URL: target.apiUrl,
-        ...secrets,
-      });
-    await exec("tsc", "--noEmit");
+    if (!installed)
+      await run(
+        pm,
+        [
+          "install",
+          "--ignore-scripts",
+          ...(pm === "npm" ? ["--no-package-lock"] : []),
+        ],
+        signal,
+      );
+    installed = true;
+    await run("./node_modules/.bin/tsc", ["--noEmit"], signal);
     if (JSON.parse(read("package.json")).scripts?.lint)
       await run(pm, ["run", "lint"], signal);
-    return exec(
-      "playwright",
-      "test",
-      p,
-      "--grep",
-      "(?:^|[^\\w-])" + s.id + "(?=$|[^\\w-])",
-      "--reporter=list",
-    );
+    return runPlaywright(p, s.id, signal, {
+      BASE_URL: target.webUrl,
+      API_URL: target.apiUrl,
+      ...secrets,
+    });
   };
   if (runLinked) {
     if (!s?.implementation?.file)
@@ -259,10 +266,16 @@ async function runJob(
 Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.profiles for available profile names and configuration status.
 - For approved authentication, use demoAccounts.selectedProfile only if it is configured and matches the requested role.
 - If authentication is required and the selected profile is missing, unconfigured or unsuitable, call wait for clarification. Ask for a profile name or a configuration update.
-- Use {{credentials.username}} and {{credentials.password}} in form fills, API headers or request bodies. Record only the profile name in authentication.profile and reuse existing authentication fixtures in automated tests.
-- Never open credentials.yaml directly, search environment variables for logins, guess credentials or request raw passwords.
+- ${credentialGuidance} Record only authentication.profile in scenarios. Reuse existing authentication helpers when available.
+- For click and fill prefer separate role, name and exact fields, for example role "button", name "Login", exact true. For password inputs use label. Never copy snapshot syntax into CSS.
+- Keep generated tests short and focused on scenario assertions. Do not write diagnostic files, custom network monitoring, placeholder checks or pointer files. Keep one spec path. Use the existing implementation.file or choose one path, link it in YAML and call verify. The engine completes the job on success. On failure use the supplied report, change code before retrying and never weaken assertions or skip tests.
+- Never open credentials.yaml directly, search the host environment for credentials, guess logins or request raw passwords.
 
  Investigate before planning. Inspect existing fixtures/pages/tests and reuse before coding. YAML in .ainella/scenarios/*.yaml requires id,title,feature,mode automated/manual/evaluation,surface ui/api/hybrid,steps array of {action,expected}. Link implementation.file to .spec.ts with id in test title. Verify after editing. Report suspected regressions without altering expectations. For manual/evaluation execute steps with tools, explain evidence per criterion and supply scores array in order 0-100. result passed/failed/inconclusive/blocked. Identify coverage gaps. Ask via wait when blocked.`;
+    const implementation = tool === "test_implementation";
+    let specPath: string | undefined =
+      s?.implementation?.file || args.prior?.specPath;
+    const limits = new AttemptLimits();
     const readCache = new Map<string, string>();
     let terminal: Record<string, unknown> | undefined;
     let failure: Error | undefined;
@@ -272,6 +285,12 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
       if (claimed || terminal || failure)
         return "Skipped extra call. Wait for the previous result, then call one tool.";
       claimed = true;
+      if (
+        a.op === "finish" &&
+        written &&
+        (implementation || tool === "test_fix_update")
+      )
+        a = { op: "verify" };
       signal.throwIfAborted();
       if (a.op === "read" && readCache.has(a.path)) {
         return (
@@ -290,6 +309,8 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
       let shot: string | undefined;
       try {
         let out: any;
+        if (["navigate", "snapshot", "click", "fill"].includes(a.op))
+          limits.browser(JSON.stringify([page.url(), a]));
         switch (a.op) {
           case "read":
             out = read(a.path);
@@ -318,9 +339,9 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
             if (a.op === "navigate") {
               if (!allowed(a.url)) throw Error("Outside approved environment");
               await page.goto(a.url, { waitUntil: "domcontentloaded" });
-            } else if (a.op === "click") await page.locator(a.selector).click();
+            } else if (a.op === "click") await locatorFor(page, a).click();
             else if (a.op === "fill")
-              await page.locator(a.selector).fill(resolve(a.value));
+              await locatorFor(page, a).fill(resolve(a.value));
             if (!allowed(page.url()))
               throw Error("Inspect an approved page first");
             out = await page.locator("body").ariaSnapshot();
@@ -355,6 +376,13 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
               throw Error("Invalid write");
             if (tool === "test_planning" && (!observed || !p.endsWith(".yaml")))
               throw Error("Investigate before saving YAML");
+            if (existsSync(file(p)) && read(p) === a.content)
+              throw new LimitError(
+                "No changes to " + p + ". Stopped duplicate write.",
+              );
+            if (p.endsWith(".spec.ts") && s && specPath && p !== specPath)
+              throw Error("Keep the existing test in " + specPath);
+            if (p.endsWith(".ts")) validateSource(a.content);
             if (p.endsWith(".ts") && !inspected)
               throw Error("Inspect existing TypeScript first");
             if (p.endsWith(".ts")) {
@@ -375,12 +403,20 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
             }
             if (p.endsWith(".yaml")) {
               const next = scenario.parse(parse(a.content));
+              if (
+                s &&
+                tool !== "test_planning" &&
+                specPath &&
+                next.implementation?.file !== specPath
+              )
+                throw Error("Link implementation.file to " + specPath);
               if (s && tool !== "test_planning" && next.id !== s.id)
                 throw Error("Preserve scenario id");
               if (search().some((x) => x.id === next.id && x.path !== p))
                 throw Error("Duplicate id");
             }
             write(p, a.content);
+            if (p.endsWith(".spec.ts")) specPath = p;
             readCache.delete(p);
             put("files", [...new Set([...get("files", []), p])]);
             await index();
@@ -388,16 +424,59 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
             verified = false;
             break;
           }
-          case "verify":
-            readCache.clear();
-            out = await verify(
-              search().find((x) => x.id === s.id).implementation.file,
-            );
+          case "verify": {
+            const linked = search().find((x) => x.id === s.id)?.implementation
+              ?.file;
+            if (!linked || (specPath && linked !== specPath))
+              throw Error(
+                "Set implementation.file to " +
+                  (specPath || "the saved spec") +
+                  " in " +
+                  s.path,
+              );
+            if (implementation && !written)
+              throw Error("Implement the requested scenario before verifying.");
+            const hash = createHash("sha256");
+            for (const path of [
+              ...new Set<string>([
+                linked,
+                ...get("files", []).filter((p: string) => p.endsWith(".ts")),
+              ]),
+            ].sort())
+              hash.update(path).update(read(path));
+            limits.verify(hash.digest("hex"));
+            out = await verify(linked);
             verified = true;
+            if (written || tool === "test_fix_update") {
+              try {
+                if (written && auto()) {
+                  await commit();
+                  log(id, "Committed verified changes locally", {
+                    kind: "progress",
+                  });
+                }
+                terminal = {
+                  ...meta,
+                  op: "finish",
+                  result: "passed",
+                  summary: out,
+                  inspected: [...inspectedPaths],
+                  commit:
+                    written && auto() ? (await status())?.head : undefined,
+                };
+              } catch (e) {
+                throw new LimitError(
+                  "Verification passed, but saving changes failed. " +
+                    diagnostic(String(e)),
+                );
+              }
+            }
             break;
+          }
           case "wait":
             terminal = {
               question: a.question,
+              specPath,
               written,
               history: history.slice(-4),
             };
@@ -448,6 +527,7 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
           default:
             throw Error("Unknown action");
         }
+        limits.succeeded(a.op);
         log(
           id,
           a.op === "api"
@@ -470,14 +550,28 @@ Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.
         history.push(output);
         return output;
       } catch (e) {
-        const reason = clean(String(e)).split("\n")[0].slice(0, 1000);
+        const reason = diagnostic(String(e));
+        const exceeded =
+          e instanceof LimitError ? reason : limits.failed(a.op, reason);
+        if (exceeded) failure = Error(exceeded);
+
         const missing = /^Error: Missing credential profile/.test(reason);
         const category = missing
           ? "credentials"
           : /TimeoutError/.test(reason)
             ? "timeout"
             : "execution";
-        log(id, reason, {
+        const summary =
+          a.op === "verify"
+            ? reason
+                .split("\n")
+                .filter(Boolean)
+                .slice(0, 3)
+                .join(" · ")
+                .slice(0, 450)
+            : reason.split("\n")[0];
+        log(id, summary, {
+          diagnosis: reason,
           kind: "error",
           category,
           op: a.op,

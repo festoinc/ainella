@@ -176,6 +176,25 @@ try {
   await taskResult("test_delete", { ...selection, confirm: preview.token });
   assert.equal((await invoke("test_list", {})).length, 0);
   console.log("MCP edit and delete checks passed");
+  const paused = await invoke("setup_project", { config: { name: "Pending" } });
+  let state;
+  for (let i = 0; i < 20; i++) {
+    state = await invoke("job_status", { id: paused.jobId });
+    if (!state.shouldPoll) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(state.status, "waiting_for_input");
+  assert.equal(state.shouldPoll, false);
+  assert.match(state.nextAction, /STOP POLLING/);
+  assert.match(state.question, /description/);
+  const resumed = await invoke("job_resume", {
+    id: paused.jobId,
+    answer: '{"description":"test"}',
+  });
+  const prior = await invoke("job_status", { id: paused.jobId });
+  assert.equal(prior.resumedJobId, resumed.jobId);
+  assert.equal(prior.shouldPoll, false);
+  console.log("MCP pause and resume checks passed");
 } finally {
   if (child.exitCode === null) {
     child.kill();

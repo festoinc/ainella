@@ -143,13 +143,17 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     expect(c.search()[0].title).toBe("Checkout page");
     if (process.env.TEST_INSTALL) {
       const path = "tests/ui/checkout.spec.ts";
+      const source =
+        "import {test,expect} from '../../fixtures/test';test('checkout',async({page,request})=>{await page.goto('/');await expect(page.locator('h1')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy()})";
       queue.push(
         { op: "read", path: "fixtures/test.ts" },
         {
           op: "write",
           path,
-          content:
-            "import {test,expect} from '../../fixtures/test';test('checkout',async({page,request})=>{await page.goto('/');await expect(page.locator('h1')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy()})",
+          content: source.replace(
+            "await page.goto('/')",
+            "expect('actual-heading').toBe('expected-heading');await page.goto('/')",
+          ),
         },
         {
           op: "write",
@@ -161,10 +165,24 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
           }),
         },
         { op: "verify" },
-        { op: "finish", summary: "verified" },
+        { op: "write", path, content: source },
+        { op: "verify" },
       );
-      process.env.AINELLA_MAX_AGENT_STEPS = "5";
-      await execute("test_implementation");
+      process.env.AINELLA_MAX_AGENT_STEPS = "7";
+      expect(await execute("test_implementation")).toMatchObject({
+        result: "passed",
+      });
+      expect(queue).toHaveLength(0);
+      const feedback = prompts
+        .at(-2)
+        .messages.filter((m: any) => m.role === "tool")
+        .at(-1).content;
+      expect(feedback).toContain("expected-heading");
+      expect(feedback).toContain("actual-heading");
+      expect(feedback).toContain("checkout.spec.ts:");
+      expect(prompts.at(-1).messages[0].content).toContain(
+        "process.env.QA_USERNAME",
+      );
       queue.push({
         op: "edit",
         testSource:

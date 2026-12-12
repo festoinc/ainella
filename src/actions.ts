@@ -1,7 +1,55 @@
+import type { Page } from "playwright";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 const text = z.string().min(1);
 const url = z.url({ protocol: /^https?$/ });
+const locatorFields = {
+  role: z
+    .enum([
+      "button",
+      "textbox",
+      "link",
+      "checkbox",
+      "heading",
+      "radio",
+      "searchbox",
+      "combobox",
+      "option",
+      "menuitem",
+      "tab",
+      "switch",
+      "spinbutton",
+      "img",
+      "dialog",
+      "row",
+      "cell",
+      "listitem",
+      "navigation",
+      "main",
+      "slider",
+    ])
+    .optional(),
+  name: text.optional(),
+  exact: z.boolean().optional(),
+  label: text.optional(),
+  selector: text
+    .optional()
+    .describe("Fallback CSS only, never accessibility snapshot syntax"),
+};
+export function locatorFor(page: Page, a: z.infer<typeof locatorSchema>) {
+  if (
+    [a.selector, a.role, a.label].filter(Boolean).length !== 1 ||
+    (a.name && !a.role)
+  )
+    throw Error(
+      "Choose one role with optional name, a label, or a CSS selector",
+    );
+  const exact = a.exact ?? true;
+  if (a.role) return page.getByRole(a.role, { name: a.name, exact });
+  if (a.label) return page.getByLabel(a.label, { exact });
+  return page.locator(a.selector!);
+}
+const locatorSchema = z.object(locatorFields);
 const definitions = {
   read: [
     "Inspect a repository-relative file. Reuse earlier results for unchanged files.",
@@ -12,10 +60,13 @@ const definitions = {
     "Inspect the current page after a change without reloading it.",
     {},
   ],
-  click: ["Click a single Playwright selector.", { selector: text }],
+  click: [
+    "Click by role and accessible name, label, or fallback CSS selector.",
+    locatorFields,
+  ],
   fill: [
     "Fill a field. Reference credentials as {{credentials.username}} and {{credentials.password}} from the selected credentials.yaml profile.",
-    { selector: text, value: z.string() },
+    { ...locatorFields, value: z.string() },
   ],
   api: [
     "Call an approved API. Use uppercase methods and credential placeholders.",
@@ -32,7 +83,10 @@ const definitions = {
     "Save the complete UTF-8 content of a scenario or test file.",
     { path: text, content: text },
   ],
-  verify: ["Type check and run the test linked to the current scenario.", {}],
+  verify: [
+    "Verify the linked scenario test. A successful implementation completes automatically.",
+    {},
+  ],
   wait: [
     "Pause for a specific missing requirement. Never ask for secrets.",
     { question: text },

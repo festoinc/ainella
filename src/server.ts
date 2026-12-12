@@ -19,6 +19,30 @@ const app = Fastify();
 const jobs = () => list("job:");
 const events = () =>
   c.db.prepare("select * from events order by seq desc limit 100").all();
+function jobStatus(j: any) {
+  if (!j) throw Error("Unknown job. Stop polling and check job_list.");
+  const shouldPoll = ["running", "queued"].includes(j.status);
+  const waiting = j.status === "waiting_for_input";
+  return {
+    status: j.status,
+    shouldPoll,
+    ...(waiting
+      ? {
+          requiresInput: true,
+          question: j.output.question,
+          nextAction:
+            "STOP POLLING. Ask the user this question now. Call job_resume with this id and their answer, then follow the new jobId.",
+        }
+      : shouldPoll
+        ? { nextAction: "Poll job_status after 5 seconds", pollAfterMs: 5000 }
+        : {
+            nextAction: j.resumedJobId
+              ? "Stop polling this job. Follow resumedJobId."
+              : "Stop polling and report the outcome.",
+          }),
+    ...j,
+  };
+}
 const save = (j: any) => {
   put(
     "job:" + j.id,
@@ -67,7 +91,7 @@ function enqueue(tool: string, args: any) {
       save(j);
     }
   });
-  return { jobId: j.id, status: "queued" };
+  return { jobId: j.id, status: "queued", shouldPoll: true, pollAfterMs: 5000 };
 }
 function coverage() {
   const scenarios = c.search();
@@ -250,16 +274,16 @@ async function invoke(name: string, a: any) {
     case "credentials_list":
       return listCredentials();
     case "job_status":
-      return get("job:" + a.id);
+      return jobStatus(get("job:" + a.id));
     case "job_list":
-      return jobs();
+      return jobs().map(jobStatus);
     case "job_cancel":
       controllers.get(a.id)?.abort();
       return { requested: controllers.has(a.id) };
     case "job_resume": {
       const j = get("job:" + a.id);
       if (j?.status !== "waiting_for_input") throw Error("Not waiting");
-      return enqueue(j.tool, {
+      const next = enqueue(j.tool, {
         ...j.args,
         ...(a.credentialProfile
           ? { credentialProfile: a.credentialProfile }
@@ -270,6 +294,8 @@ async function invoke(name: string, a: any) {
           ? { config: JSON.parse(a.answer) }
           : { answer: a.answer, prior: j.output }),
       });
+      save({ ...j, status: "resumed", resumedJobId: next.jobId });
+      return next;
     }
     case "test_list":
       return c.search(a.query);
@@ -378,11 +404,15 @@ app.post("/mcp", async (req, res) => {
       name,
       {
         description:
-          name === "credentials_list"
-            ? "List all demo profile names from credentials.yaml and configuration status. No secrets or arguments required."
-            : (delegationDescriptions[name] ??
-                name.replaceAll("_", " ") + ".") +
-              " Poll job_status for returned jobId. Never send secrets.",
+          name === "job_status"
+            ? "Poll only while shouldPoll is true. On waiting_for_input STOP POLLING immediately, ask the user the question and use job_resume after they reply."
+            : name === "job_resume"
+              ? "Resume a paused job with the user’s answer. Track only the new jobId."
+              : name === "credentials_list"
+                ? "List all demo profile names from credentials.yaml and configuration status. No secrets or arguments required."
+                : (delegationDescriptions[name] ??
+                    name.replaceAll("_", " ") + ".") +
+                  " Poll job_status only while shouldPoll is true. Never send secrets.",
         ...(name === "test_delete"
           ? { annotations: { destructiveHint: true, readOnlyHint: false } }
           : {}),
@@ -390,11 +420,17 @@ app.post("/mcp", async (req, res) => {
       },
       async (a: any) => {
         try {
+          const text = JSON.stringify(await invoke(name, a), (_, v) =>
+            typeof v === "string" ? clean(v) : v,
+          );
           return {
+            ...(name === "job_status"
+              ? { structuredContent: JSON.parse(text) }
+              : {}),
             content: [
               {
                 type: "text" as const,
-                text: clean(JSON.stringify(await invoke(name, a))),
+                text,
               },
             ],
           };
