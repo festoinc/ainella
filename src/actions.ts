@@ -14,7 +14,7 @@ const definitions = {
   ],
   click: ["Click a single Playwright selector.", { selector: text }],
   fill: [
-    "Fill a field. Reference credentials as {{QA_USERNAME}} and {{QA_PASSWORD}}.",
+    "Fill a field. Reference credentials as {{credentials.username}} and {{credentials.password}} from the selected credentials.yaml profile.",
     { selector: text, value: z.string() },
   ],
   api: [
@@ -88,7 +88,7 @@ export function describe(a: any) {
     case "click":
       return "Clicking a page control";
     case "fill":
-      return a.value.includes("{{QA_")
+      return a.value.includes("{{credentials.") || a.value.includes("{{QA_")
         ? "Entering account credentials"
         : "Filling a form field";
     case "api":

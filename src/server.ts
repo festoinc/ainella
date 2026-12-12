@@ -126,7 +126,7 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
           question:
             "Provide " +
             missing.join(", ") +
-            " via setup_project. Use approved environments keyed by name with webUrl or apiUrl, roles with credentialsRef only.",
+            " via setup_project. Use approved environments keyed by name with webUrl or apiUrl, roles with credentialsRef set to a credentials.yaml profile name.",
         };
       for (const t of Object.values<any>(p.environments)) {
         if (!/^https?:$/.test(new URL(t.webUrl || t.apiUrl).protocol))
@@ -176,7 +176,7 @@ const schemas: Record<string, any> = {
     config: z
       .record(z.string(), z.unknown())
       .describe(
-        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and allowedMethods, roles using QA_ credential references, policies, features",
+        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and allowedMethods, roles with credentialsRef set to a credentials.yaml profile name from credentials_list, policies, features",
       ),
   },
   credentials_list: {},
@@ -205,7 +205,11 @@ const schemas: Record<string, any> = {
   job_status: { id: str },
   job_list: {},
   job_cancel: { id: str },
-  job_resume: { id: str, answer: str },
+  job_resume: {
+    id: str,
+    answer: str,
+    credentialProfile: task.credentialProfile,
+  },
 };
 async function invoke(name: string, a: any) {
   switch (name) {
@@ -223,6 +227,9 @@ async function invoke(name: string, a: any) {
       if (j?.status !== "waiting_for_input") throw Error("Not waiting");
       return enqueue(j.tool, {
         ...j.args,
+        ...(a.credentialProfile
+          ? { credentialProfile: a.credentialProfile }
+          : {}),
         resuming: true,
         sessionId: j.args.sessionId ?? j.id,
         ...(j.tool === "setup_project"
@@ -338,7 +345,7 @@ app.post("/mcp", async (req, res) => {
       {
         description:
           name === "credentials_list"
-            ? "List credential profile names and configuration status. No secrets or arguments required."
+            ? "List all demo profile names from credentials.yaml and configuration status. No secrets or arguments required."
             : (delegationDescriptions[name] ??
                 name.replaceAll("_", " ") + ".") +
               " Poll job_status for returned jobId. Never send secrets.",

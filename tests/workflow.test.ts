@@ -155,10 +155,11 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       await execute("test_implementation");
       expect(await execute("test_run")).toMatchObject({ result: "passed" });
     }
+    vi.stubEnv("QA_PASSWORD", "host-only-secret");
     vi.stubEnv("CREDENTIALS_FILE", dir + "/credentials.yaml");
     writeFileSync(
       dir + "/credentials.yaml",
-      "accounts:\n  sample: {username: fake-account, password: fake-secret}",
+      "accounts:\n  sample: {username: fake-account, password: fake-secret}\n  incomplete: {}",
     );
     queue.push(
       { op: "read", path: "package.json" },
@@ -167,8 +168,8 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         op: "api",
         url: url + "/profile",
         headers: {
-          "x-user": "{{QA_USERNAME}}",
-          "x-secret": "{{QA_SAMPLE_PASSWORD}}",
+          "x-user": "{{credentials.username}}",
+          "x-secret": "{{credentials.password}}",
         },
       },
       { op: "finish", summary: "Reviewed" },
@@ -176,7 +177,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     const profileJob = {
       id: "profile-job",
       tool: "coverage_analyze",
-      args: { credentialProfile: "sample" },
+      args: {},
     };
     await agent(profileJob, AbortSignal.timeout(30000));
     expect(
@@ -188,8 +189,26 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         ),
     ).toBe(true);
     expect(authenticated).toBe(true);
+    const context = JSON.parse(
+      prompts.at(-1).messages.find((m: any) => m.role === "user").content,
+    );
+    expect(context.demoAccounts).toEqual({
+      selectedProfile: "sample",
+      profiles: [
+        { name: "sample", configured: true },
+        { name: "incomplete", configured: false },
+      ],
+    });
+    expect(context).not.toHaveProperty("secretNames");
+    const system = prompts.at(-1).messages[0].content;
+    expect(system).toMatch(
+      /^You are Ainella, an autonomous professional QA engineer/,
+    );
+    expect(system).toContain("Use credentials.yaml as the sole source");
+    expect(system).toContain("demoAccounts.profiles");
+    expect(system).not.toMatch(/Ainella has already read|You are the manager/);
     expect(JSON.stringify(prompts.at(-1))).not.toMatch(
-      /fake-secret|fake-account/,
+      /fake-secret|fake-account|host-only-secret/,
     );
     expect(prompts.at(-1).tools.map((t: any) => t.function.name)).not.toContain(
       "write",
@@ -266,6 +285,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       expect(await req.json()).toMatchObject({ model: "kimi-k3" });
     }
     expect(() => c.file("../escape")).toThrow();
+    expect(() => c.file("credentials.yaml")).toThrow();
     await expect(c.push("invalid")).rejects.toThrow();
     const preview: any = await c.push();
     expect(

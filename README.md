@@ -19,7 +19,7 @@ The workflow also pushes `ghcr.io/festoinc/ainella:latest` and a tag matching th
 
 ## Start
 
-Copy .env.example to .env and supply a long random AINELLA_ACCESS_TOKEN, AI_MODEL and matching provider credential. Supported AI_PROVIDER values are openai (OPENAI_API_KEY), anthropic (ANTHROPIC_API_KEY), google (GOOGLE_GENERATIVE_AI_API_KEY), opencode-go (OPENCODE_GO_API_KEY) and compatible (AI_BASE_URL and AI_API_KEY). GIT_TOKEN is optional for public reads and uses HTTPS Basic authentication with username x-access-token. Supply QA_ variables for disposable staging credentials.
+Copy .env.example to .env and supply a long random AINELLA_ACCESS_TOKEN, AI_MODEL and matching provider credential. Supported AI_PROVIDER values are openai (OPENAI_API_KEY), anthropic (ANTHROPIC_API_KEY), google (GOOGLE_GENERATIVE_AI_API_KEY), opencode-go (OPENCODE_GO_API_KEY) and compatible (AI_BASE_URL and AI_API_KEY). GIT_TOKEN is optional for public reads and uses HTTPS Basic authentication with username x-access-token. Use credentials.yaml for all demo accounts.
 
 Run `docker compose up --build`. Open http://localhost:3000 and enter the token. Configure your Streamable HTTP MCP client with http://localhost:3000/mcp and an Authorization header containing Bearer followed by a space and your token. Use a secret reference in the client.
 
@@ -56,7 +56,7 @@ Poll job_status with the returned jobId as id. Check output and error separately
 2. Call setup_project with a config object like the following. All configured origins must be approved, including any external login or resource origins. Only GET, HEAD and OPTIONS are enabled for agent exploration by default. Allow additional methods only on disposable test environments.
 
 ```json
-{"config":{"name":"Store","description":"Example store","environments":{"staging":{"webUrl":"https://staging.example.org","apiUrl":"https://api.staging.example.org","allowedMethods":["POST"]}},"roles":{"customer":{"credentialsRef":"QA_CUSTOMER_PASSWORD"}},"policies":{"realPayments":false},"features":["Checkout"]}}
+{"config":{"name":"Store","description":"Example store","environments":{"staging":{"webUrl":"https://staging.example.org","apiUrl":"https://api.staging.example.org","allowedMethods":["POST"]}},"roles":{"customer":{"credentialsRef":"standard_user"}},"policies":{"realPayments":false},"features":["Checkout"]}}
 ```
 
 3. Call test_planning with objective and environment. Use test_list with an optional query. Scenarios live under .ainella/scenarios in Git.
@@ -92,7 +92,7 @@ Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `G
 {"profiles":[{"name":"standard_user","configured":true},{"name":"admin","configured":true}]}
 ```
 
-A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. In a single-environment project, Ainella can also select the only configured account when the sole role’s `credentialsRef` matches its name. The agent can use `{{QA_USERNAME}}` and `{{QA_PASSWORD}}` in form fills and API body or header values. Automated tests can read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`. Only mount test credentials in trusted environments since repository code executes in the container.
+A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. Ainella receives a list of profile names and configuration flags from `credentials.yaml`. For one environment and one configured profile, it can select that profile when there is no conflicting role mapping. Use an explicit profile for multiple accounts. Browser and API tools use `{{credentials.username}}` and `{{credentials.password}}`. Ainella resolves them at execution time. For compatibility, existing Playwright tests still receive the selected YAML values through temporary child-process variables. Host login environment variables are ignored. Only mount test credentials in trusted environments since repository code executes in the container.
 
 ## Activity
 

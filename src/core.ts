@@ -91,6 +91,7 @@ export function file(p: string) {
   if (
     p.includes("..") ||
     !f.startsWith(root + "/") ||
+    /(^|\/)credentials\.ya?ml$/i.test(p) ||
     /(^|\/)\.(git(?:\/|$)|env|npmrc)|node_modules|storageState|\.pem/i.test(p)
   )
     throw Error("Restricted path");
