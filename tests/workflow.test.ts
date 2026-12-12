@@ -1,0 +1,166 @@
+import { test, expect, vi } from "vitest";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+test("empty repository, live planning, evaluation, reviewed push", async () => {
+  const dir = mkdtempSync(tmpdir() + "/ainella-");
+  const queue: any[] = [];
+  const http = createServer((req, res) => {
+    if (req.method === "GET") return res.end("<h1>Checkout</h1>");
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: JSON.stringify(queue.shift()),
+            },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2 },
+      }),
+    );
+  });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + (http.address() as any).port;
+  Object.assign(process.env, {
+    PLAYWRIGHT_BROWSERS_PATH:
+      process.env.PLAYWRIGHT_BROWSERS_PATH ||
+      process.env.HOME + "/.cache/ms-playwright",
+    DATA_DIR: dir,
+    WORKSPACE: dir,
+    AI_PROVIDER: "compatible",
+    AI_BASE_URL: url,
+    AI_MODEL: "mock",
+    AINELLA_MAX_AGENT_STEPS: "4",
+    GIT_TOKEN: "",
+  });
+  try {
+    const c = await import("../src/core.ts");
+    const { agent } = await import("../src/agent.ts");
+    execFileSync("git", ["init", "-q", "--bare", dir + "/remote"]);
+    writeFileSync(
+      dir + "/.gitconfig",
+      '[url "file://' +
+        dir +
+        '/remote"]\n insteadOf = https://example.org/repo\n',
+    );
+    await c.setup("https://example.org/repo");
+    c.put("url", await c.git("remote", "get-url", "origin"));
+    c.put("project", { environments: { demo: { webUrl: url } } });
+    const scenario = {
+      id: "checkout",
+      title: "Checkout",
+      feature: "Orders",
+      surface: "ui",
+      mode: "evaluation",
+      steps: [{ action: "Inspect" }],
+      evaluation: {
+        criteria: [{ name: "Clarity", description: "Clear title", weight: 1 }],
+        passingScore: 80,
+      },
+    };
+    queue.push(
+      { op: "navigate", url },
+      {
+        op: "write",
+        path: ".ainella/scenarios/checkout.yaml",
+        content: JSON.stringify(scenario),
+      },
+      { op: "finish", summary: "saved" },
+    );
+    const execute = (tool: string) =>
+      agent(
+        { id: "job", tool, args: { id: "checkout" } },
+        AbortSignal.timeout(90000),
+      );
+    await execute("test_planning");
+    expect(c.search("orders")).toHaveLength(1);
+    queue.push(
+      { op: "navigate", url },
+      {
+        op: "finish",
+        result: "passed",
+        scores: [70],
+        reasons: ["Checkout heading present"],
+      },
+    );
+    expect(await execute("test_run")).toMatchObject({
+      result: "failed",
+      total: 70,
+    });
+    if (process.env.TEST_INSTALL) {
+      const path = "tests/ui/checkout.spec.ts";
+      queue.push(
+        { op: "read", path: "fixtures/test.ts" },
+        {
+          op: "write",
+          path,
+          content:
+            "import {test,expect} from '../../fixtures/test';test('checkout',async({page,request})=>{await page.goto('/');await expect(page.locator('h1')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy()})",
+        },
+        {
+          op: "write",
+          path: ".ainella/scenarios/checkout.yaml",
+          content: JSON.stringify({
+            ...scenario,
+            mode: "automated",
+            implementation: { file: path },
+          }),
+        },
+        { op: "verify" },
+        { op: "finish", summary: "verified" },
+      );
+      process.env.AINELLA_MAX_AGENT_STEPS = "5";
+      await execute("test_implementation");
+      expect(await execute("test_run")).toMatchObject({ result: "passed" });
+    }
+    vi.stubEnv("AI_PROVIDER", "opencode-go");
+    vi.stubEnv("AI_MODEL", "kimi-k3");
+    vi.stubEnv("OPENCODE_GO_API_KEY", "");
+    await expect(execute("coverage_analyze")).rejects.toThrow(
+      "OPENCODE_GO_API_KEY",
+    );
+    vi.stubEnv("OPENCODE_GO_API_KEY", "fake-go-key");
+    const originalFetch = globalThis.fetch;
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return originalFetch(url, init);
+    });
+    queue.push(
+      { op: "read", path: "fixtures/test.ts" },
+      { op: "finish", summary: "Reviewed" },
+    );
+    await execute("coverage_analyze");
+    expect(requests).toHaveLength(2);
+    for (const req of requests) {
+      expect(req.url).toBe(
+        "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      );
+      expect(req.headers.get("authorization")).toBe("Bearer fake-go-key");
+      expect(req.headers.get("user-agent")).toContain("Ainella/");
+      expect(req.headers.get("x-opencode-session")).toBe("job");
+      expect(await req.json()).toMatchObject({ model: "kimi-k3" });
+    }
+    expect(() => c.file("../escape")).toThrow();
+    await expect(c.push("invalid")).rejects.toThrow();
+    const preview: any = await c.push();
+    expect(
+      execFileSync("git", ["--git-dir", dir + "/remote", "branch"]).length,
+    ).toBe(0);
+    await c.push(preview.token);
+    expect(
+      execFileSync("git", ["--git-dir", dir + "/remote", "branch"]).toString(),
+    ).toContain("ainella/");
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    http.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 180000);

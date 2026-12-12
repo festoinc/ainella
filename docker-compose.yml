@@ -1,0 +1,15 @@
+services:
+  ainella:
+    build: .
+    image: ghcr.io/festoinc/ainella:latest
+    ports: ["127.0.0.1:3000:3000"]
+    env_file: .env
+    init: true
+    shm_size: 1gb
+    volumes:
+      - data:/data
+      - workspace:/workspace
+    restart: unless-stopped
+volumes:
+  data:
+  workspace:

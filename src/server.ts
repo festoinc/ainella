@@ -1,0 +1,301 @@
+import Fastify from "fastify";
+import assets from "@fastify/static";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { stringify, parse } from "yaml";
+import * as c from "./core.ts";
+import { agent } from "./agent.ts";
+const { get, put, list, env, log, clean } = c;
+const token = env.AINELLA_ACCESS_TOKEN;
+if (!token) throw Error("Set AINELLA_ACCESS_TOKEN");
+const app = Fastify();
+const jobs = () => list("job:");
+const events = () =>
+  c.db.prepare("select * from events order by seq desc limit 100").all();
+const save = (j: any) => {
+  put(
+    "job:" + j.id,
+    JSON.parse(
+      JSON.stringify(j, (_, v) => (typeof v === "string" ? clean(v) : v)),
+    ),
+  );
+  log(j.id, j.status);
+};
+for (const j of jobs())
+  if (["queued", "running"].includes(j.status))
+    save({ ...j, status: "interrupted" });
+let tail = Promise.resolve();
+const controllers = new Map<string, AbortController>();
+function enqueue(tool: string, args: any) {
+  const j: any = {
+    id: randomUUID(),
+    tool,
+    args,
+    status: "queued",
+    time: new Date().toISOString(),
+  };
+  const ctrl = new AbortController();
+  controllers.set(j.id, ctrl);
+  save(j);
+  tail = tail.then(async () => {
+    const signal = AbortSignal.any([
+      ctrl.signal,
+      AbortSignal.timeout(+(env.AINELLA_JOB_TIMEOUT_SECONDS || 1800) * 1000),
+    ]);
+    try {
+      signal.throwIfAborted();
+      j.status = "running";
+      save(j);
+      if (!tool.startsWith("repository_"))
+        put("objective", args.objective || tool);
+      j.output = await perform(tool, args, j, signal);
+      j.status = j.output?.question ? "waiting_for_input" : "completed";
+    } catch (e) {
+      j.error = String(e);
+      j.status = signal.aborted ? "cancelled" : "failed";
+    } finally {
+      controllers.delete(j.id);
+      save(j);
+    }
+  });
+  return { jobId: j.id, status: "queued" };
+}
+function coverage() {
+  const scenarios = c.search();
+  return {
+    gaps: scenarios
+      .filter(
+        (x) =>
+          x.mode === "automated" &&
+          (!x.implementation ||
+            !get("inventory", []).includes(x.implementation.file)),
+      )
+      .map((x) => x.id),
+    missingFeatures: (get("project")?.features || []).filter(
+      (f: string) => !scenarios.some((x) => x.feature === f),
+    ),
+  };
+}
+async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
+  switch (tool) {
+    case "setup_repository": {
+      const inventory = await c.setup(a.url, a.base);
+      try {
+        put("project", parse(c.read(".ainella/project.yaml")));
+      } catch {}
+      return inventory;
+    }
+    case "setup_project": {
+      const p = { ...get("project", {}), ...get("draft", {}), ...a.config };
+      if (
+        /"(password|token|secret|apiKey|authorization|cookie)"\s*:/i.test(
+          JSON.stringify(p),
+        )
+      )
+        throw Error("Use credential references only");
+      put("draft", p);
+      const missing = [
+        "name",
+        "description",
+        "environments",
+        "policies",
+        "roles",
+      ].filter((k) => !p[k]);
+      if (missing.length)
+        return {
+          question:
+            "Provide " +
+            missing.join(", ") +
+            " via setup_project. Use approved environments keyed by name with webUrl or apiUrl, roles with credentialsRef only.",
+        };
+      for (const t of Object.values<any>(p.environments)) {
+        if (!/^https?:$/.test(new URL(t.webUrl || t.apiUrl).protocol))
+          throw Error("Invalid URL");
+      }
+      if (!get("draftBranch")) {
+        if (!get("files", []).length) await c.branch();
+        put("draftBranch", true);
+      }
+      c.write(".ainella/project.yaml", stringify(p));
+      put("project", p);
+      if (c.auto()) await c.commit();
+      put("draftBranch", false);
+      put("draft", {});
+      return { inventory: await c.index(), ...coverage() };
+    }
+    case "project_analyze":
+      return { inventory: await c.index(), ...coverage() };
+    case "repository_sync":
+      return c.sync();
+    case "repository_commit":
+      return c.commit();
+    case "repository_push":
+      return c.push(a.confirm);
+    default:
+      return agent(j, signal);
+  }
+}
+const str = z.string().min(1),
+  task = { objective: str, environment: str.optional() },
+  test = { ...task, id: str };
+const schemas: Record<string, any> = {
+  setup_repository: { url: str, base: str.optional() },
+  setup_project: {
+    config: z
+      .record(z.string(), z.unknown())
+      .describe(
+        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and allowedMethods, roles using QA_ credential references, policies, features",
+      ),
+  },
+  project_analyze: {},
+  project_status: {},
+  project_settings: { autoCommit: z.boolean() },
+  test_planning: task,
+  test_implementation: test,
+  test_fix_update: test,
+  test_run: test,
+  test_list: { query: str.optional() },
+  test_get: { id: str },
+  test_report: {},
+  coverage_analyze: task,
+  repository_status: {},
+  repository_sync: {},
+  repository_diff: {},
+  repository_commit: {},
+  repository_push: {
+    confirm: str
+      .optional()
+      .describe(
+        "Omit for preview. Supply returned token only after explicit user approval.",
+      ),
+  },
+  job_status: { id: str },
+  job_list: {},
+  job_cancel: { id: str },
+  job_resume: { id: str, answer: str },
+};
+async function invoke(name: string, a: any) {
+  switch (name) {
+    case "job_status":
+      return get("job:" + a.id);
+    case "job_list":
+      return jobs();
+    case "job_cancel":
+      controllers.get(a.id)?.abort();
+      return { requested: controllers.has(a.id) };
+    case "job_resume": {
+      const j = get("job:" + a.id);
+      if (j?.status !== "waiting_for_input") throw Error("Not waiting");
+      return enqueue(j.tool, {
+        ...j.args,
+        resuming: true,
+        sessionId: j.args.sessionId ?? j.id,
+        ...(j.tool === "setup_project"
+          ? { config: JSON.parse(a.answer) }
+          : { answer: a.answer, prior: j.output }),
+      });
+    }
+    case "test_list":
+      return c.search(a.query);
+    case "test_get":
+      return {
+        scenario: c.search().find((x) => x.id === a.id),
+        jobs: jobs().filter((j) => j.args.id === a.id),
+      };
+    case "test_report":
+      return jobs().filter((j) => j.tool === "test_run");
+    case "project_settings":
+      put("auto", a.autoCommit);
+      return a;
+    case "project_status":
+      return {
+        project: get("project"),
+        autoCommit: c.auto(),
+        repository: await c.status(),
+        ...coverage(),
+      };
+    case "repository_status":
+      return c.status();
+    case "repository_diff":
+      return {
+        working: await c.git("diff", "HEAD"),
+        commits: await c.git("log", "-p", "HEAD", "--not", "--remotes"),
+      };
+    default:
+      return enqueue(name, a);
+  }
+}
+app.addHook("onRequest", async (req, res) => {
+  if (req.url.startsWith("/api") || req.url.startsWith("/mcp")) {
+    if (req.headers.authorization !== "Bearer " + token)
+      return res.code(401).send();
+  }
+});
+app.get("/health", async () => ({ ok: true }));
+app.get("/api/v1/state", async () => ({
+  jobs: jobs(),
+  events: events(),
+  scenarios: c.search(),
+  ...(await invoke("project_status", {})),
+}));
+app.get("/api/v1/:id.png", async (req: any, res) => {
+  if (!/^[a-f0-9-]{36}$/.test(req.params.id)) return res.code(404).send();
+  return res.sendFile(req.params.id + ".png", c.data);
+});
+app.get("/api/v1/events", (req, res) => {
+  res.hijack();
+  res.raw.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+  });
+  const timer = setInterval(
+    () =>
+      res.raw.write("data: " + JSON.stringify(events()[0]?.seq || 0) + "\n\n"),
+    2000,
+  );
+  res.raw.on("close", () => clearInterval(timer));
+});
+app.post("/mcp", async (req, res) => {
+  const server = new McpServer({ name: "ainella", version: "1.0.0" });
+  for (const [name, inputSchema] of Object.entries(schemas))
+    server.registerTool(
+      name,
+      {
+        description:
+          name.replaceAll("_", " ") +
+          ". Poll job_status for returned jobId. Never send secrets.",
+        inputSchema,
+      },
+      async (a: any) => {
+        try {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: clean(JSON.stringify(await invoke(name, a))),
+              },
+            ],
+          };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [{ type: "text" as const, text: clean(String(e)) }],
+          };
+        }
+      },
+    );
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  res.hijack();
+  res.raw.on("close", () => void server.close());
+  await transport.handleRequest(req.raw, res.raw, req.body);
+});
+await app.register(assets, { root: resolve("ui/dist") });
+await app.listen({ host: env.HOST || "127.0.0.1", port: 3000 });

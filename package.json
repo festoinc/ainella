@@ -1,0 +1,44 @@
+{
+  "name": "ainella",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run",
+    "start": "tsx src/server.ts",
+    "check": "tsc --noEmit",
+    "build": "vite build ui"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.148",
+    "@ai-sdk/google": "^3.0.155",
+    "@ai-sdk/openai": "^3.0.149",
+    "@ai-sdk/openai-compatible": "^2.0.96",
+    "@fastify/static": "^11.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "ai": "^6.0.347",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.9",
+    "playwright": "^1.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ts-morph": "^28.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2"
+  }
+}
