@@ -20,35 +20,39 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Build Linux amd64 image
+        shell: bash
         run: |
           docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
       - name: Check server and Chromium
+        shell: bash
         run: |
           docker run --rm "$IMAGE" node -e 'require("playwright").chromium.launch().then(b => b.close())'
           docker run -d --name smoke -p 127.0.0.1:3000:3000 -e AINELLA_ACCESS_TOKEN="$(openssl rand -hex 32)" "$IMAGE"
           trap 'docker logs smoke; docker rm -f smoke' EXIT
-          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://localhost:3000/health
+          curl --retry 12 --retry-all-errors --retry-delay 2 -fsS http://localhost:3000/health
       - name: Publish public image archive
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           docker save "$IMAGE:latest" | gzip -1 > ainella-linux-amd64.tar.gz
           sha256sum ainella-linux-amd64.tar.gz > SHA256SUMS
           tag="build-$GITHUB_SHA"
           gh release view "$tag" || gh release create "$tag" --target "$GITHUB_SHA" --title "Ainella ${GITHUB_SHA:0:8}" --notes 'Linux amd64 Docker image. See README for installation.'
           gh release upload "$tag" ainella-linux-amd64.tar.gz SHA256SUMS --clobber
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Push to GitHub Container Registry
+        shell: bash
         run: |
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
