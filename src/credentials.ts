@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 
-export async function listCredentials(
+async function load(
   path = process.env.CREDENTIALS_FILE || "/run/secrets/credentials.yaml",
 ) {
   try {
@@ -22,7 +22,12 @@ export async function listCredentials(
           const value = account.get(key);
           return typeof value === "string" && value.trim().length > 0;
         });
-      return { name, configured };
+      return {
+        name,
+        configured,
+        username: account?.get?.("username"),
+        password: account?.get?.("password"),
+      };
     });
     return { profiles };
   } catch (error) {
@@ -31,4 +36,29 @@ export async function listCredentials(
     // Parser diagnostics may contain credentials, including the full source line.
     throw Error("Credentials file is unreadable or invalid");
   }
+}
+
+export async function listCredentials(path?: string) {
+  return {
+    profiles: (await load(path)).profiles.map(({ name, configured }) => ({
+      name,
+      configured,
+    })),
+  };
+}
+export async function profileSecrets(
+  name: string,
+): Promise<Record<string, string>> {
+  const account = (await load()).profiles.find((p) => p.name === name);
+  if (!account?.configured)
+    throw Error(
+      "Credential profile unavailable. Check credentials.yaml and select a configured profile with credentials_list.",
+    );
+  const prefix = "QA_" + name.toUpperCase().replaceAll("-", "_");
+  return {
+    QA_USERNAME: account.username,
+    QA_PASSWORD: account.password,
+    [prefix + "_USERNAME"]: account.username,
+    [prefix + "_PASSWORD"]: account.password,
+  };
 }

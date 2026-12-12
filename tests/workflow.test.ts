@@ -6,7 +6,14 @@ import { execFileSync } from "node:child_process";
 test("empty repository, live planning, evaluation, reviewed push", async () => {
   const dir = mkdtempSync(tmpdir() + "/ainella-");
   const queue: any[] = [];
+  let authenticated = false;
   const http = createServer((req, res) => {
+    if (req.url === "/profile") {
+      authenticated =
+        req.headers["x-user"] === "fake-account" &&
+        req.headers["x-secret"] === "fake-secret";
+      return res.end("fake-secret");
+    }
     if (req.method === "GET") return res.end("<h1>Checkout</h1>");
     res.setHeader("content-type", "application/json");
     res.end(
@@ -121,6 +128,37 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       await execute("test_implementation");
       expect(await execute("test_run")).toMatchObject({ result: "passed" });
     }
+    vi.stubEnv("CREDENTIALS_FILE", dir + "/credentials.yaml");
+    writeFileSync(
+      dir + "/credentials.yaml",
+      "accounts:\n  sample: {username: fake-account, password: fake-secret}",
+    );
+    queue.push(
+      { action: "oops" },
+      {
+        op: "api",
+        url: url + "/profile",
+        headers: {
+          "x-user": "{{QA_USERNAME}}",
+          "x-secret": "{{QA_SAMPLE_PASSWORD}}",
+        },
+      },
+      { op: "finish", summary: "Reviewed" },
+    );
+    const profileJob = {
+      id: "profile-job",
+      tool: "coverage_analyze",
+      args: { credentialProfile: "sample" },
+    };
+    await agent(profileJob, AbortSignal.timeout(30000));
+    expect(authenticated).toBe(true);
+    const activity = c.activity(profileJob.id);
+    expect(activity.filter((e) => e.detail.kind === "usage")).toHaveLength(3);
+    expect(activity.filter((e) => e.detail.kind === "error")).toHaveLength(1);
+    expect(JSON.stringify(activity)).not.toMatch(
+      /fake-secret|fake-account|undefined/,
+    );
+    expect(c.activity("job").some((e) => e.detail.shot)).toBe(true);
     vi.stubEnv("AI_PROVIDER", "opencode-go");
     vi.stubEnv("AI_MODEL", "kimi-k3");
     vi.stubEnv("OPENCODE_GO_API_KEY", "");

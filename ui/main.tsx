@@ -1,6 +1,10 @@
+import { Activity } from "./activity.tsx";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+function displayMode(mode: string) {
+  return mode === "local" ? "Local repository" : "Remote repository";
+}
 function App() {
   const [token, T] = useState(""),
     [data, D] = useState<any>(),
@@ -58,7 +62,7 @@ function App() {
       Overview: jobs.slice(0, 8),
       Scenarios: scenarios,
       Runs: runs,
-      Activity: events,
+      Activity: [],
       Coverage: [
         ...missingFeatures.map((feature: string) => ({
           feature,
@@ -109,7 +113,10 @@ function App() {
         ))}
       </nav>
       <p>
-        {project?.name || "Workspace"} / {repository?.branch || "No repository"}
+        {project?.name || "Workspace"} /{" "}
+        {repository
+          ? displayMode(repository.mode || data.repoMode)
+          : "No repository"}
       </p>
       <h1>{tab}</h1>
       {tab === "Overview" && (
@@ -128,37 +135,47 @@ function App() {
           ))}
         </section>
       )}
-      <input
-        placeholder="Search records…"
-        value={q}
-        onChange={(e) => Q(e.target.value)}
-      />
-      {rows.length === 0 && (
-        <p>No records yet. Connect through MCP to begin.</p>
+      {tab === "Activity" ? (
+        <Activity jobs={jobs} load={load} revision={events[0]?.seq || 0} />
+      ) : (
+        <>
+          <input
+            placeholder="Search records…"
+            value={q}
+            onChange={(e) => Q(e.target.value)}
+          />
+          {rows.length === 0 && (
+            <p>No records yet. Connect through MCP to begin.</p>
+          )}
+          {rows
+            .filter((r: any) =>
+              JSON.stringify(r).toLowerCase().includes(q.toLowerCase()),
+            )
+            .map((r: any, i: number) => (
+              <details key={r.seq || r.id || i}>
+                <summary>
+                  {r.title || r.tool || r.message || r.feature}
+                  <small>
+                    {r.output?.result || r.status || r.mode || r.time}
+                  </small>
+                </summary>
+                <pre>{JSON.stringify(r, null, 2)}</pre>
+                {r.tool && (
+                  <button
+                    onClick={async () => {
+                      const res = await load(r.id + ".png");
+                      I(
+                        res.ok ? URL.createObjectURL(await res.blob()) : "none",
+                      );
+                    }}
+                  >
+                    View latest screenshot
+                  </button>
+                )}
+              </details>
+            ))}
+        </>
       )}
-      {rows
-        .filter((r: any) =>
-          JSON.stringify(r).toLowerCase().includes(q.toLowerCase()),
-        )
-        .map((r: any, i: number) => (
-          <details key={r.seq || r.id || i}>
-            <summary>
-              {r.title || r.tool || r.message || r.feature}
-              <small>{r.output?.result || r.status || r.mode || r.time}</small>
-            </summary>
-            <pre>{JSON.stringify(r, null, 2)}</pre>
-            {r.tool && (
-              <button
-                onClick={async () => {
-                  const res = await load(r.id + ".png");
-                  I(res.ok ? URL.createObjectURL(await res.blob()) : "none");
-                }}
-              >
-                View latest screenshot
-              </button>
-            )}
-          </details>
-        ))}
       {image && (
         <dialog open>
           <button onClick={() => I("")}>Close</button>

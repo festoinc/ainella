@@ -1,3 +1,4 @@
+import { managerInstructions, delegationDescriptions } from "./instructions.ts";
 import { listCredentials } from "./credentials.ts";
 import Fastify from "fastify";
 import assets from "@fastify/static";
@@ -24,7 +25,7 @@ const save = (j: any) => {
       JSON.stringify(j, (_, v) => (typeof v === "string" ? clean(v) : v)),
     ),
   );
-  log(j.id, j.status);
+  log(j.id, j.status, { kind: "status" });
 };
 for (const j of jobs())
   if (["queued", "running"].includes(j.status))
@@ -50,6 +51,7 @@ function enqueue(tool: string, args: any) {
     try {
       signal.throwIfAborted();
       j.status = "running";
+      j.startedAt = new Date().toISOString();
       save(j);
       if (!tool.startsWith("repository_"))
         put("objective", args.objective || tool);
@@ -59,6 +61,7 @@ function enqueue(tool: string, args: any) {
       j.error = String(e);
       j.status = signal.aborted ? "cancelled" : "failed";
     } finally {
+      j.endedAt = new Date().toISOString();
       controllers.delete(j.id);
       save(j);
     }
@@ -153,7 +156,16 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
   }
 }
 const str = z.string().min(1),
-  task = { objective: str, environment: str.optional() },
+  task = {
+    credentialProfile: str
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .optional()
+      .describe("Account name from credentials_list. Never supply passwords."),
+    objective: str.describe(
+      "Provide the user goal and known constraints. Leave discovery and technical steps to Ainella.",
+    ),
+    environment: str.optional(),
+  },
   test = { ...task, id: str };
 const schemas: Record<string, any> = {
   setup_repository: {
@@ -272,8 +284,19 @@ app.get("/api/v1/state", async () => ({
   scenarios: c.search(),
   ...(await invoke("project_status", {})),
 }));
+app.get("/api/v1/activity/:id", async (req: any, res) => {
+  const id = req.params.id;
+  if (!/^[a-f0-9-]{36}$/.test(id)) return res.code(404).send();
+  res.header("Cache-Control", "no-store");
+  return {
+    events: c.activity(id),
+    legacy: existsSync(resolve(c.data, id + ".png")),
+  };
+});
 app.get("/api/v1/:id.png", async (req: any, res) => {
-  if (!/^[a-f0-9-]{36}$/.test(req.params.id)) return res.code(404).send();
+  res.header("Cache-Control", "no-store");
+  if (!/^[a-f0-9-]{36}(?:-[a-f0-9-]{36})?$/.test(req.params.id))
+    return res.code(404).send();
   return res.sendFile(req.params.id + ".png", c.data);
 });
 app.get("/api/v1/events", (req, res) => {
@@ -290,7 +313,25 @@ app.get("/api/v1/events", (req, res) => {
   res.raw.on("close", () => clearInterval(timer));
 });
 app.post("/mcp", async (req, res) => {
-  const server = new McpServer({ name: "ainella", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "ainella", version: "1.0.0" },
+    { instructions: managerInstructions },
+  );
+  server.registerTool(
+    "how_to_work_with_this_mcp",
+    {
+      description:
+        "Read first. You are the manager. Delegate all discovery and QA work to Ainella. Returns static instructions without starting a job.",
+      inputSchema: {},
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () => ({ content: [{ type: "text", text: managerInstructions }] }),
+  );
   for (const [name, inputSchema] of Object.entries(schemas))
     server.registerTool(
       name,
@@ -298,8 +339,9 @@ app.post("/mcp", async (req, res) => {
         description:
           name === "credentials_list"
             ? "List credential profile names and configuration status. No secrets or arguments required."
-            : name.replaceAll("_", " ") +
-              ". Poll job_status for returned jobId. Never send secrets.",
+            : (delegationDescriptions[name] ??
+                name.replaceAll("_", " ") + ".") +
+              " Poll job_status for returned jobId. Never send secrets.",
         inputSchema,
       },
       async (a: any) => {

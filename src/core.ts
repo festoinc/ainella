@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Project } from "ts-morph";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -48,7 +49,10 @@ export function list(prefix: string) {
     .all(prefix + "%")
     .map((r) => JSON.parse(String(r.v)));
 }
+export const profileContext = new AsyncLocalStorage<Record<string, string>>();
 export function clean(s: string) {
+  for (const v of Object.values(profileContext.getStore() || {}))
+    if (v) s = s.replaceAll(v, "[redacted]");
   for (const [k, v] of Object.entries(env))
     if (v && /TOKEN|PASSWORD|SECRET|API_KEY|^QA_/.test(k))
       s = s.replaceAll(v, "[redacted]");
@@ -57,11 +61,30 @@ export function clean(s: string) {
     "$1=[redacted]",
   );
 }
-export function log(id: string, s: string) {
-  db.prepare("insert into events(job,message) values(?,?)").run(
+if (
+  !db
+    .prepare("pragma table_info(events)")
+    .all()
+    .some((col) => col.name === "detail")
+)
+  db.exec("alter table events add column detail TEXT");
+db.exec("create index if not exists events_by_job on events(job,seq)");
+export function log(
+  id: string,
+  message: string,
+  detail: Record<string, unknown> = {},
+) {
+  db.prepare("insert into events(job,message,detail) values(?,?,?)").run(
     id,
-    clean(s).slice(0, 2000),
+    clean(message).slice(0, 2000),
+    JSON.stringify(detail, (_, v) => (typeof v === "string" ? clean(v) : v)),
   );
+}
+export function activity(id: string) {
+  return db
+    .prepare("select * from events where job=? order by seq")
+    .all(id)
+    .map((row) => ({ ...row, detail: JSON.parse(String(row.detail || "{}")) }));
 }
 export function file(p: string) {
   const f = resolve(root, p);

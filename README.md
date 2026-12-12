@@ -46,6 +46,10 @@ Choose `REPO=local` or `REPO=remote` in .env before first startup. Recreate the 
 
 ## MCP walkthrough
 
+The connecting assistant manages the request. Ainella performs discovery, planning, implementation and testing. The server sends these instructions during MCP initialization. Clients can also call `how_to_work_with_this_mcp` with `{}` to retrieve them as plain text without starting a job or calling a model. If your client ignores server instructions, add this to its project instructions:
+
+> Before QA work, call Ainella’s how_to_work_with_this_mcp. Delegate the objective to Ainella, monitor its job and summarize its results. Leave browser inspection, API discovery and test code to Ainella.
+
 Poll job_status with the returned jobId as id. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
 1. In remote mode, call setup_repository with a clean HTTPS url. Empty remotes get a starter framework. Use one persistent workspace per remote.
@@ -64,7 +68,7 @@ Poll job_status with the returned jobId as id. Check output and error separately
 
 Use only trusted repositories, code, models and operators in a disposable isolated environment. Generated tests, project configuration and lint commands execute code with workspace access. This version does not sandbox that code or enforce browser network rules on child processes. Enforce egress restrictions externally. Project business rules guide the model and are not comprehensive execution controls. Do not configure production systems or real payment credentials.
 
-Never supply secrets in MCP arguments, URLs, scenarios or project files. Model requests may include source, page content and API responses. Redaction and screenshot masking are best effort. Local job history and screenshots can contain sensitive data. Limit access and manage retention manually. Only the latest browser screenshot per job is served. Review changes carefully before publishing. Failed work may leave a dirty checkout requiring manual recovery in the workspace volume.
+Never supply secrets in MCP arguments, URLs, scenarios or project files. Model requests may include source, page content and API responses. Redaction and screenshot masking are best effort. Local job history and screenshots can contain sensitive data. Limit access and manage retention manually. Each successful interactive browser action can store a masked screenshot. Keep the data volume private and monitor disk usage. Review changes carefully before publishing. Failed work may leave a dirty checkout requiring manual recovery in the workspace volume.
 
 ## Development
 
@@ -88,4 +92,8 @@ Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `G
 {"profiles":[{"name":"standard_user","configured":true},{"name":"admin","configured":true}]}
 ```
 
-A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. This endpoint inventories profiles only. It does not test logins or supply credentials to Playwright. Only mount test credentials in trusted environments since repository code executes in the container.
+A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority. The agent can use `{{QA_USERNAME}}` and `{{QA_PASSWORD}}` in form fills and API body or header values. Automated tests can read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`. Only mount test credentials in trusted environments since repository code executes in the container.
+
+## Activity
+
+Choose a task to review its chronological timeline, AI usage and last browser capture. Use View capture for a historical step and Return to latest to resume automatic preview updates. Artifacts lists saved files, execution results and captures. Technical logs show event records without raw model responses or credential values supplied to browser tools. The dashboard refreshes every 3.5 seconds and shows local times. Historical jobs retain only the screenshots and usage data originally recorded.
