@@ -53,16 +53,25 @@ The connecting assistant manages the request. Ainella performs discovery, planni
 Call `job_status` with the returned jobId as id. Poll only while `shouldPoll` is true and respect `pollAfterMs`. On `waiting_for_input`, stop polling, show the top-level `question`, then send the answer to `job_resume` and follow only its new jobId. The original job records `resumedJobId`. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
 1. In remote mode, call setup_repository with a clean HTTPS url. Empty remotes get a starter framework. Use one persistent workspace per remote.
-2. Call setup_project with a config object like the following. All configured origins must be approved, including any external login or resource origins. Only GET, HEAD and OPTIONS are enabled for agent exploration by default. Allow additional methods only on disposable test environments.
+2. Call setup_project with a config object like the following. New test environments default to `allow-all` when no method list is supplied. Choose the [network policy](#network-policy) explicitly when updating an existing environment.
 
 ```json
-{"config":{"name":"Store","description":"Example store","environments":{"staging":{"webUrl":"https://staging.example.org","apiUrl":"https://api.staging.example.org","allowedMethods":["POST"]}},"roles":{"customer":{"credentialsRef":"standard_user"}},"policies":{"realPayments":false},"features":["Checkout"]}}
+{"config":{"name":"Store","description":"Example store","environments":{"staging":{"webUrl":"https://staging.example.org","apiUrl":"https://api.staging.example.org","networkPolicy":"allow-all"}},"roles":{"customer":{"credentialsRef":"standard_user"}},"policies":{"realPayments":false},"features":["Checkout"]}}
 ```
 
 3. Call test_planning with objective and environment. Use test_list with an optional query. Scenarios live under .ainella/scenarios in Git.
 4. Call test_implementation or test_run with id, objective and environment. Tests need a .spec.ts filename and the scenario ID in the test title. Automated runs use the repository's TypeScript, lint and Playwright tooling. Manual and evaluation runs use agent actions. Evaluation YAML needs evaluation.passingScore and evaluation.criteria with name, description and positive weight. Use job_resume with id and answer for human observations.
 5. Review repository_status and repository_diff. Auto-commit is enabled by default. Disable via project_settings with autoCommit false and use repository_commit explicitly. Task branches build on the current checkout. Call repository_push without arguments to preview. Only after reviewing the branch and commits and obtaining the developer's approval, call again with confirm set to the preview token within five minutes. The MCP client is responsible for collecting human approval. No automatic merges. Sync only supports fast forwards.
 6. Use coverage_analyze with an objective for model suggestions. Dashboard gap counts compare configured features with scenarios and automated references with indexed file paths.
+
+## Network policy
+
+Choose `networkPolicy` per environment in `setup_project`. Setup output and `project_status` show the effective mode in `networkPolicies`. Setup saves the choice in `.ainella/project.yaml`.
+
+- **allow-all** is intended for trusted, disposable QA environments. Browser exploration, API actions and automated Playwright tests can reach any host or port accessible from the container, including internal services. Ainella imposes no HTTP method list. Browser redirects, third-party resources, service workers and WebSockets work normally. The API tool accepts HTTP(S) URLs and uppercase methods supported by the HTTP client. Browser security rules, application permissions and project business rules still apply.
+- **restricted** supports interactive investigation, planning and manual or evaluation runs. HTTP(S) requests must match the scheme, host and port of `webUrl` or `apiUrl`. GET, HEAD and OPTIONS are enabled alongside any `allowedMethods`, such as `["POST"]`. Interactive browser redirects, service workers and WebSockets are blocked. API calls return redirects without following them. Repository code can make requests outside Playwright hooks, so implementation, repair and automated verification stop before running that code. Use external network isolation if the container needs enforced egress restrictions.
+
+Existing environments without a policy retain restricted exploration. This also stops previously unrestricted automated runs until you explicitly opt in. Supplying `allowedMethods` implies restricted mode and conflicts with an explicit allow-all policy. To switch, pass the complete environments map to `setup_project`, preserve URLs and profile references, remove `allowedMethods` from the chosen environment and set `"networkPolicy":"allow-all"`. Check `project_status` before starting a new job.
 
 ## Trust boundaries
 

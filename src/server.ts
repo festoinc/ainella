@@ -1,3 +1,4 @@
+import { configureEnvironments, policySummary } from "./network.ts";
 import { editTarget, deleteTarget, target } from "./maintenance.ts";
 import { managerInstructions, delegationDescriptions } from "./instructions.ts";
 import { listCredentials } from "./credentials.ts";
@@ -161,10 +162,10 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
             missing.join(", ") +
             " via setup_project. Use approved environments keyed by name with webUrl or apiUrl, roles with credentialsRef set to a credentials.yaml profile name.",
         };
-      for (const t of Object.values<any>(p.environments)) {
-        if (!/^https?:$/.test(new URL(t.webUrl || t.apiUrl).protocol))
-          throw Error("Invalid URL");
-      }
+      p.environments = configureEnvironments(
+        p.environments,
+        get("project")?.environments,
+      );
       if (!get("draftBranch")) {
         if (!get("files", []).length) await c.branch();
         put("draftBranch", true);
@@ -174,7 +175,11 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
       if (c.auto()) await c.commit();
       put("draftBranch", false);
       put("draft", {});
-      return { inventory: await c.index(), ...coverage() };
+      return {
+        networkPolicies: policySummary(p.environments),
+        inventory: await c.index(),
+        ...coverage(),
+      };
     }
     case "project_analyze":
       return { inventory: await c.index(), ...coverage() };
@@ -209,7 +214,7 @@ const schemas: Record<string, any> = {
     config: z
       .record(z.string(), z.unknown())
       .describe(
-        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and allowedMethods, roles with credentialsRef set to a credentials.yaml profile name from credentials_list, policies, features",
+        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and networkPolicy (allow-all by default for new environments, restricted for manual exploration with allowedMethods), roles with credentialsRef set to a credentials.yaml profile name from credentials_list, policies, features",
       ),
   },
   credentials_list: {},
@@ -312,6 +317,7 @@ async function invoke(name: string, a: any) {
     case "project_status":
       return {
         project: get("project"),
+        networkPolicies: policySummary(get("project")?.environments),
         repoMode: c.repoMode,
         autoCommit: c.auto(),
         repository: await c.status(),

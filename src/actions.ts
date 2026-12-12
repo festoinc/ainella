@@ -1,3 +1,4 @@
+import { httpMethod } from "./network.ts";
 import type { Page } from "playwright";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
@@ -72,9 +73,7 @@ const definitions = {
     "Call an approved API. Use uppercase methods and credential placeholders.",
     {
       url,
-      method: z
-        .enum(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"])
-        .optional(),
+      method: httpMethod.optional(),
       headers: z.record(z.string(), z.string()).optional(),
       body: z.unknown().optional(),
     },

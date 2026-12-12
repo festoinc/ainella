@@ -5,6 +5,11 @@ import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 test("empty repository, live planning, evaluation, reviewed push", async () => {
   const dir = mkdtempSync(tmpdir() + "/ainella-");
+  const crossOrigin: string[] = [];
+  const backend = createServer((req, res) => {
+    crossOrigin.push(req.method + " " + req.url);
+    res.end("ok");
+  });
   const queue: any[] = [];
   let authenticated = false,
     callCount = 0;
@@ -48,6 +53,8 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     );
   });
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => backend.listen(0, "127.0.0.1", r));
+  const other = "http://127.0.0.1:" + (backend.address() as any).port;
   const url = "http://127.0.0.1:" + (http.address() as any).port;
   Object.assign(process.env, {
     PLAYWRIGHT_BROWSERS_PATH:
@@ -75,7 +82,10 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     await c.setup("https://example.org/repo");
     c.put("url", await c.git("remote", "get-url", "origin"));
     await c.sync();
-    c.put("project", { environments: { demo: { webUrl: url } } });
+    const project = {
+      environments: { demo: { webUrl: url, networkPolicy: "allow-all" } },
+    };
+    c.put("project", project);
     const scenario = {
       id: "checkout",
       title: "Checkout",
@@ -169,6 +179,13 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         { op: "verify" },
       );
       process.env.AINELLA_MAX_AGENT_STEPS = "7";
+      c.put("project", {
+        environments: { demo: { webUrl: url, networkPolicy: "restricted" } },
+      });
+      await expect(execute("test_implementation")).rejects.toThrow(
+        "Restricted network policy",
+      );
+      c.put("project", project);
       expect(await execute("test_implementation")).toMatchObject({
         result: "passed",
       });
@@ -185,8 +202,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       );
       queue.push({
         op: "edit",
-        testSource:
-          "test('checkout heading',async({page,request})=>{await page.goto('/');await expect(page.getByRole('heading')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy()})",
+        testSource: `test('checkout heading',async({page,request})=>{await page.goto('/');await expect(page.getByRole('heading')).toHaveText('Checkout');expect((await request.get('/')).ok()).toBeTruthy();expect((await request.patch('${other}/cart')).ok()).toBeTruthy()})`,
       });
       const edit = await editTarget(
         { id: "checkout", target: "test", objective: "Use role locator" },
@@ -196,7 +212,17 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       expect(edit.verified).toBe(true);
       expect(c.read(path)).toContain("getByRole");
 
+      expect(crossOrigin).toEqual(["PATCH /cart"]);
+      c.put("project", {
+        environments: { demo: { webUrl: url, networkPolicy: "restricted" } },
+      });
+      await expect(execute("test_run")).rejects.toThrow(
+        "Restricted network policy",
+      );
+      expect(crossOrigin).toEqual(["PATCH /cart"]);
+      c.put("project", project);
       expect(await execute("test_run")).toMatchObject({ result: "passed" });
+      expect(crossOrigin).toEqual(["PATCH /cart", "PATCH /cart"]);
     }
     vi.stubEnv("QA_PASSWORD", "host-only-secret");
     vi.stubEnv("CREDENTIALS_FILE", dir + "/credentials.yaml");
@@ -368,6 +394,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    backend.close();
     http.close();
     rmSync(dir, { recursive: true, force: true });
   }
