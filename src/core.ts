@@ -5,7 +5,7 @@ import {
   readFileSync,
   writeFileSync,
   existsSync,
-  realpathSync,
+  readdirSync,
   lstatSync,
 } from "node:fs";
 import { resolve, dirname, relative } from "node:path";
@@ -17,6 +17,14 @@ import { randomUUID, createHash } from "node:crypto";
 export const env = process.env,
   data = resolve(env.DATA_DIR || ".local"),
   root = resolve(env.WORKSPACE || ".local/workspace", "repo");
+export const repoMode = z
+  .enum(["local", "remote"])
+  .default("remote")
+  .parse(env.REPO);
+function requireRemote() {
+  if (repoMode === "local")
+    throw Error("Remote operations are disabled with REPO=local");
+}
 mkdirSync(data, { recursive: true });
 mkdirSync(dirname(root), { recursive: true });
 export const db = new DatabaseSync(data + "/ainella.db");
@@ -108,6 +116,7 @@ export async function run(
 export const git = (...args: string[]) =>
   run("git", ["-c", "core.hooksPath=/dev/null", ...args]);
 async function remote(args: string[], cwd = root) {
+  requireRemote();
   const auth = env.GIT_TOKEN
     ? "Authorization: Basic " +
       Buffer.from("x-access-token:" + env.GIT_TOKEN).toString("base64")
@@ -128,6 +137,7 @@ async function remote(args: string[], cwd = root) {
 export async function status() {
   if (!existsSync(root + "/.git")) return null;
   return {
+    mode: repoMode,
     branch: await git("branch", "--show-current"),
     head: await git("rev-parse", "HEAD").catch(() => null),
     changes: await git("status", "--short"),
@@ -171,19 +181,43 @@ export async function commit() {
   put("files", []);
   return status();
 }
-export async function setup(url: string, base?: string) {
-  const u = new URL(url);
-  if (u.protocol !== "https:" || u.username || u.password || u.search)
-    throw Error("Use HTTPS without embedded credentials");
-  if (await status()) throw Error("Already connected");
-  await remote(
-    ["clone", ...(base ? ["-b", base] : []), "--", url, root],
-    dirname(root),
-  );
-  put("base", (await status())!.branch);
-  put("url", url);
+export async function initializeWorkspace() {
+  const existing = await status();
+  if (existing) {
+    const hasOrigin = (await git("remote")).split("\n").includes("origin");
+    if (hasOrigin !== (repoMode === "remote"))
+      throw Error(
+        "REPO does not match the existing checkout. Use separate data and workspace volumes.",
+      );
+  }
+  if (repoMode === "local") await setup();
+}
+export async function setup(url?: string, base?: string) {
+  if (repoMode === "local") {
+    if (url || base) throw Error("Local mode accepts no remote URL or base");
+    if (await status()) return index();
+    if (existsSync(root) && readdirSync(root).length)
+      throw Error("Workspace is not empty");
+    await run("git", ["init", "-b", "main", root], undefined, dirname(root));
+  } else {
+    if (!url) throw Error("Provide an HTTPS repository URL");
+
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.username || u.password || u.search)
+      throw Error("Use HTTPS without embedded credentials");
+    if (await status()) throw Error("Already connected");
+    await remote(
+      ["clone", ...(base ? ["-b", base] : []), "--", url, root],
+      dirname(root),
+    );
+    put("base", (await status())!.branch);
+    put("url", url);
+  }
   if (!(await status())!.head) {
-    await branch();
+    if (repoMode === "remote") {
+      put("emptyBase", true);
+      await branch();
+    }
     const files: Record<string, string> = {
       "package.json": JSON.stringify({
         private: true,
@@ -211,12 +245,23 @@ export async function setup(url: string, base?: string) {
 }
 export const auto = () => get("auto", env.AINELLA_AUTO_COMMIT !== "false");
 export async function sync() {
+  requireRemote();
+  if (!get("url")) throw Error("Set up repository first");
+  if ((await git("remote", "get-url", "origin")) !== get("url"))
+    throw Error("Origin changed");
+
   if ((await status())?.changes) throw Error("Dirty checkout");
   await remote(["fetch", "origin"]);
-  await git("merge", "--ff-only", "origin/" + get("base"));
+  const ref = "refs/remotes/origin/" + get("base");
+  if (await git("for-each-ref", "--format=%(refname)", ref)) {
+    await git("merge", "--ff-only", ref);
+    put("emptyBase", false);
+  } else if (!get("emptyBase")) throw Error("Remote base branch missing");
+
   return index();
 }
 export async function push(confirm?: string) {
+  requireRemote();
   const s = await status();
   if (
     !s?.head ||

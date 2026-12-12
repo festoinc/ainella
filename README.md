@@ -37,11 +37,18 @@ OPENCODE_GO_API_KEY=your-go-key
 
 Choose a bare model ID from the [Go model list](https://opencode.ai/inference/go/v1/models). Ainella uses the [Go Chat Completions endpoint](https://opencode.ai/docs/console/go/) via the Vercel AI SDK, identifies itself as Ainella and keeps one session ID per job across steps and resumes. AI_BASE_URL and AI_API_KEY are ignored for this provider.
 
+## Repository mode
+
+Choose `REPO=local` or `REPO=remote` in .env before first startup. Recreate the container when changing settings. Use a separate pair of data and workspace volumes for each mode. A mismatched checkout stops startup to protect existing work.
+
+- **local** initializes a Git repository and Playwright TypeScript starter in /workspace/repo inside Docker. Skip setup_repository and start with setup_project. Files and commits persist in the workspace volume across container replacements. No Git credentials are required. Remote sync and push are disabled. The AI provider, dependency downloads and application under test still require their usual network access.
+- **remote** is the default. Call setup_repository with an HTTPS URL. Ainella fetches and fast-forwards from the configured base before new planning, implementation and repair tasks. Dirty or diverged work blocks synchronization. Use repository_sync for explicit updates. Local commits still require confirmation before pushing.
+
 ## MCP walkthrough
 
 Poll job_status with the returned jobId as id. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
-1. Call setup_repository with a clean HTTPS url. Empty remotes get a starter framework. Use one persistent workspace per remote.
+1. In remote mode, call setup_repository with a clean HTTPS url. Empty remotes get a starter framework. Use one persistent workspace per remote.
 2. Call setup_project with a config object like the following. All configured origins must be approved, including any external login or resource origins. Only GET, HEAD and OPTIONS are enabled for agent exploration by default. Allow additional methods only on disposable test environments.
 
 ```json
@@ -64,3 +71,21 @@ Never supply secrets in MCP arguments, URLs, scenarios or project files. Model r
 Run npm run check, npm run build and npm test. TEST_INSTALL=1 npm test additionally installs dependencies into a temporary test repository and runs a generated UI/API test. The integration fixture uses a real Chromium session, temporary Git remote and local scripted AI endpoint.
 
 Apache-2.0. See LICENSE.
+
+## Credential profile discovery
+
+Copy `credentials.example.yaml` to `credentials.yaml` and fill in the quoted strings locally. Use non-sensitive account names containing letters, digits, underscores or hyphens. Keep the file readable only by the intended operator and container user (UID 1000). The optional Compose override mounts it read-only.
+
+```sh
+docker compose -f docker-compose.yml -f compose.credentials.yaml up -d --build
+```
+
+For direct Node development, set `CREDENTIALS_FILE` to the file path. The default inside Docker is `/run/secrets/credentials.yaml`.
+
+Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `GET /api/v1/credentials`. Both read the file on each request. The response exposes only profile names and whether both username and password are nonblank strings.
+
+```json
+{"profiles":[{"name":"standard_user","configured":true},{"name":"admin","configured":true}]}
+```
+
+A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. This endpoint inventories profiles only. It does not test logins or supply credentials to Playwright. Only mount test credentials in trusted environments since repository code executes in the container.

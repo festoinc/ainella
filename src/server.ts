@@ -1,3 +1,4 @@
+import { listCredentials } from "./credentials.ts";
 import Fastify from "fastify";
 import assets from "@fastify/static";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -81,6 +82,18 @@ function coverage() {
   };
 }
 async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
+  if (
+    c.repoMode === "remote" &&
+    !a.resuming &&
+    get("url") &&
+    (["test_planning", "test_implementation", "test_fix_update"].includes(
+      tool,
+    ) ||
+      (tool === "setup_project" &&
+        !get("files", []).length &&
+        !get("draftBranch")))
+  )
+    await c.sync();
   switch (tool) {
     case "setup_repository": {
       const inventory = await c.setup(a.url, a.base);
@@ -143,7 +156,10 @@ const str = z.string().min(1),
   task = { objective: str, environment: str.optional() },
   test = { ...task, id: str };
 const schemas: Record<string, any> = {
-  setup_repository: { url: str, base: str.optional() },
+  setup_repository: {
+    url: c.repoMode === "remote" ? str : str.optional(),
+    base: str.optional(),
+  },
   setup_project: {
     config: z
       .record(z.string(), z.unknown())
@@ -151,6 +167,7 @@ const schemas: Record<string, any> = {
         "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and allowedMethods, roles using QA_ credential references, policies, features",
       ),
   },
+  credentials_list: {},
   project_analyze: {},
   project_status: {},
   project_settings: { autoCommit: z.boolean() },
@@ -180,6 +197,8 @@ const schemas: Record<string, any> = {
 };
 async function invoke(name: string, a: any) {
   switch (name) {
+    case "credentials_list":
+      return listCredentials();
     case "job_status":
       return get("job:" + a.id);
     case "job_list":
@@ -214,6 +233,7 @@ async function invoke(name: string, a: any) {
     case "project_status":
       return {
         project: get("project"),
+        repoMode: c.repoMode,
         autoCommit: c.auto(),
         repository: await c.status(),
         ...coverage(),
@@ -236,6 +256,16 @@ app.addHook("onRequest", async (req, res) => {
   }
 });
 app.get("/health", async () => ({ ok: true }));
+app.get("/api/v1/credentials", async (_, res) => {
+  res.header("Cache-Control", "no-store");
+  try {
+    return await listCredentials();
+  } catch {
+    return res
+      .code(500)
+      .send({ error: "Credentials file is unreadable or invalid" });
+  }
+});
 app.get("/api/v1/state", async () => ({
   jobs: jobs(),
   events: events(),
@@ -266,8 +296,10 @@ app.post("/mcp", async (req, res) => {
       name,
       {
         description:
-          name.replaceAll("_", " ") +
-          ". Poll job_status for returned jobId. Never send secrets.",
+          name === "credentials_list"
+            ? "List credential profile names and configuration status. No secrets or arguments required."
+            : name.replaceAll("_", " ") +
+              ". Poll job_status for returned jobId. Never send secrets.",
         inputSchema,
       },
       async (a: any) => {
@@ -297,5 +329,6 @@ app.post("/mcp", async (req, res) => {
   res.raw.on("close", () => void server.close());
   await transport.handleRequest(req.raw, res.raw, req.body);
 });
+await c.initializeWorkspace();
 await app.register(assets, { root: resolve("ui/dist") });
 await app.listen({ host: env.HOST || "127.0.0.1", port: 3000 });

@@ -4,3 +4,5 @@ node_modules
 ui/dist
 test-results
 .git
+
+credentials.yaml

@@ -31,6 +31,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     PLAYWRIGHT_BROWSERS_PATH:
       process.env.PLAYWRIGHT_BROWSERS_PATH ||
       process.env.HOME + "/.cache/ms-playwright",
+    REPO: "remote",
     DATA_DIR: dir,
     WORKSPACE: dir,
     AI_PROVIDER: "compatible",
@@ -51,6 +52,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     );
     await c.setup("https://example.org/repo");
     c.put("url", await c.git("remote", "get-url", "origin"));
+    await c.sync();
     c.put("project", { environments: { demo: { webUrl: url } } });
     const scenario = {
       id: "checkout",
@@ -154,6 +156,33 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       execFileSync("git", ["--git-dir", dir + "/remote", "branch"]).length,
     ).toBe(0);
     await c.push(preview.token);
+    const base = c.get("base");
+    execFileSync("git", [
+      "--git-dir",
+      dir + "/remote",
+      "branch",
+      base,
+      preview.head,
+    ]);
+    const peer = dir + "/peer";
+    execFileSync("git", ["clone", "-q", dir + "/remote", peer]);
+    writeFileSync(peer + "/shared.md", "updated");
+    const peerGit = (...args: string[]) =>
+      execFileSync("git", args, { cwd: peer });
+    peerGit("add", "shared.md");
+    peerGit(
+      "-c",
+      "user.name=peer",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-qm",
+      "update",
+    );
+    peerGit("push", "-q", "origin", base);
+    await c.sync();
+    expect(c.read("shared.md")).toBe("updated");
+
     expect(
       execFileSync("git", ["--git-dir", dir + "/remote", "branch"]).toString(),
     ).toContain("ainella/");

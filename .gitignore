@@ -3,3 +3,5 @@ node_modules
 .local
 ui/dist
 test-results
+
+credentials.yaml
