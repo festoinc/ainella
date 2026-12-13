@@ -1,3 +1,4 @@
+import { uncovered, type Step } from "./expectations.ts";
 import { AuthStop, otpMessage } from "./authentication.ts";
 import { unzipSync } from "fflate";
 import { Evidence, timedOut, visibleError } from "./evidence.ts";
@@ -117,6 +118,7 @@ export function parseReport(
   id: string,
   path: string,
   auth = false,
+  steps: Step[] = [],
 ) {
   const pattern = new RegExp("(?:^|[^\\w-])" + id + "(?=$|[^\\w-])");
   const problems: string[] = [];
@@ -140,6 +142,11 @@ export function parseReport(
           )
             problems.push(
               "Missing executed authentication assertion for " + id,
+            );
+          const missing = uncovered(steps, last.annotations ?? []);
+          if (missing.length)
+            problems.push(
+              "Unverified expectations for " + id + ": " + missing.join("; "),
             );
           passed++;
           continue;
@@ -191,6 +198,7 @@ export async function runPlaywright(
   environment: Record<string, string | undefined>,
   evidence: Evidence,
   auth = false,
+  steps: Step[] = [],
 ) {
   const output = resolve(data, randomUUID() + ".json");
   try {
@@ -205,7 +213,11 @@ export async function runPlaywright(
           "(?:^|[^\\w-])" + id + "(?=$|[^\\w-])",
           "--forbid-only",
           ...(auth ? ["--retries=0", "--max-failures=1"] : []),
-          "--reporter=json",
+          steps.some((s) => s.expected)
+            ? "--reporter=" +
+              resolve(import.meta.dirname, "expectations.cjs") +
+              ",json"
+            : "--reporter=json",
         ],
         signal,
         root,
@@ -222,7 +234,7 @@ export async function runPlaywright(
       throw Error("Missing or unreadable Playwright JSON report");
     }
     if (commandError) await collectFailure(report, id, path, evidence);
-    const summary = parseReport(report, id, path, auth);
+    const summary = parseReport(report, id, path, auth, steps);
     if (commandError) throw Error("Playwright exited unsuccessfully");
     return summary;
   } finally {

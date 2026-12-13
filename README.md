@@ -153,6 +153,35 @@ After a change, verification checks the link and scenario ID, runs type and lint
 
 A successful verification of an implementation or repair ends the job immediately and follows the configured auto-commit policy. Each job allows one initial verification and up to three repairs. A repeated code fingerprint, a duplicate unchanged write, two identical failures of an operation or a fourth consecutive identical browser action stop the loop. Failed jobs retain uncommitted changes for inspection.
 
+### Matching assertions to scenario steps
+
+For each YAML step with an `expected` result, wrap the corresponding assertion in a top-level Playwright `test.step`. Use the one-based YAML step number followed by a period, a space and the exact expected text. For example, the following scenario distinguishes the empty form from the username-only state.
+
+```yaml
+steps:
+  - action: Open /login/code
+    expected: Normalizes to /login
+    expectedPath: /login
+  - action: Leave both fields empty
+    expected: Submit disabled
+  - action: Attempt empty submission
+    expected: No login request
+    noRequestPath: /session
+  - action: Enter only the username
+    expected: Submit disabled
+```
+
+```ts
+await test.step("4. Submit disabled", async () => {
+  await username.fill(user)
+  await expect(submit).toBeDisabled()
+})
+```
+
+For path checks, put `// ainella:check N` on its own line inside the step, replacing N with the step number. Ainella expands it when writing the spec. The route check compares the exact pathname. The empty submission check starts observing requests before a forced click on the locator named `submit`, watches for 500 ms after the click and asserts zero requests to the configured pathname. Use the actual login endpoint for your application.
+
+The reporter checks which numbered steps executed successful assertions. It flags missing checks and requires the disabled matcher for disabled states. Review the assertion logic for application-specific expectations. For manual runs Ainella requires a supporting quote from a live observation for each expected step. A screenshot or page snapshot alone cannot establish absence of network requests.
+
 ## Editing and deleting scenarios and tests
 
 Use `test_list` to find the scenario ID. Call `test_edit` or `test_delete` with that ID and an explicit `target`. Poll `job_status` using the returned job ID. Both tools use the repository's normal branch and auto-commit settings. They never push. Start with a clean checkout.
@@ -175,6 +204,6 @@ For direct edits, omit the objective. Supply `changes` for scenario fields, `tes
 {"id":"checkout","target":"scenario","changes":{"priority":"high","tags":["checkout","regression"]}}
 ```
 
-Test operations require one static Playwright test title containing the scenario ID as a distinct token in the linked .spec.ts file. Ambiguous matches are rejected. The rest of the spec, including shared imports and fixtures, stays in place. Test edits run verification in the selected environment. Failed verification restores the edited files. Scenario-only edits validate YAML without running Playwright.
+Test operations require one static Playwright test title containing the scenario ID as a distinct token in the linked .spec.ts file. Ambiguous matches are rejected. The rest of the spec, including shared imports and fixtures, stays in place. Test edits rerun every scenario linked to the shared spec in the selected environment, using each sibling’s own credential selection. Failed verification restores the edited files. Scenario-only edits validate YAML without running Playwright.
 
 To delete, first call `test_delete` with `{"id":"checkout","target":"both"}`. Review the job's output with the user. After approval, repeat the call with the same ID and target and set `confirm` to the returned `output.token`. The latest preview is valid for five minutes and tied to the reviewed checkout. Deleting a scenario or test preserves historical job records.

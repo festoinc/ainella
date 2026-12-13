@@ -342,7 +342,26 @@ export const scenario = z
     mode: z.enum(["manual", "evaluation", "automated"]),
     surface: z.enum(["ui", "api", "hybrid"]),
     steps: z
-      .array(z.object({ action: z.string(), expected: z.string().optional() }))
+      .array(
+        z
+          .object({
+            action: z.string(),
+            expected: z.string().trim().min(1).optional(),
+            expectedPath: z
+              .string()
+              .regex(/^\/[\w./-]*$/)
+              .optional(),
+            noRequestPath: z
+              .string()
+              .regex(/^\/[\w./-]+$/)
+              .optional(),
+          })
+          .refine(
+            (step) =>
+              !!step.expected || (!step.expectedPath && !step.noRequestPath),
+            "Path checks require expected text",
+          ),
+      )
       .min(1),
     authentication: authentication.optional(),
     proposedImplementationFile: z

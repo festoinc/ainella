@@ -102,6 +102,9 @@ const definitions = {
         .optional(),
       scores: z.array(z.number().min(0).max(100)).optional(),
       reasons: z.array(text).optional(),
+      evidence: z
+        .array(z.object({ step: z.number().int().positive(), quote: text }))
+        .optional(),
     },
   ],
 } as const;

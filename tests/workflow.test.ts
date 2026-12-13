@@ -23,6 +23,10 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         '<div role="alert">Network Error dummy-secret</div><script>console.error("dummy-secret")</script>',
       );
     }
+    if (req.url === "/signin/code") {
+      res.writeHead(302, { Location: "/signin" });
+      return res.end();
+    }
     if (req.url === "/signin" || req.url?.startsWith("/account"))
       res.setHeader("Content-Type", "text/html");
     if (req.url === "/signin")
@@ -429,11 +433,19 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       ...scenario,
       id: "login-success",
       title: "Successful login",
+      steps: [
+        {
+          action: "Open /signin/code",
+          expected: "Normalizes to /signin",
+          expectedPath: "/signin",
+        },
+        { action: "Submit credentials", expected: "Sign out is visible" },
+      ],
       mode: "manual",
       authentication: { profile: "sample", success: { landmark: "Sign out" } },
     };
     const loginActions = [
-      { op: "navigate", url: url + "/signin" },
+      { op: "navigate", url: url + "/signin/code" },
       { op: "fill", label: "User", value: "{{credentials.username}}" },
       { op: "fill", label: "Password", value: "{{credentials.password}}" },
       { op: "click", role: "button", name: "Login" },
@@ -451,6 +463,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     expect(planned.savedIds, JSON.stringify(planned)).toEqual([login.id]);
     for (const [idx, [html, result]] of [
       [afterLogin, "passed"],
+      [afterLogin, "inconclusive"],
       ["", "failed"],
       ["Internal server error", "failed"],
       ["Enter verification code", "blocked"],
@@ -460,6 +473,10 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       queue.push(...loginActions, {
         op: "finish",
         summary: "signed in",
+        evidence: [
+          { step: 1, quote: "Login" },
+          { step: 2, quote: idx === 1 ? "unobserved text" : "Sign out" },
+        ],
         result: "passed",
       });
       const run = await agent(
@@ -480,11 +497,16 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
           content: `import {test,expect} from '../../fixtures/test';
 test('login-success',async({page})=>{
   if(!process.env.QA_USERNAME || !process.env.QA_PASSWORD)throw Error('Missing profile');
-  await page.goto('/signin');
+  await test.step("1. Normalizes to /signin",async()=>{
+    await page.goto('/signin/code');
+    // ainella:check 1
+  });
   await page.getByLabel('User').fill(process.env.QA_USERNAME);
   await page.getByLabel('Password').fill(process.env.QA_PASSWORD);
   await page.getByRole('button',{name:'Login'}).click();
-  // ainella:assert-authenticated
+  await test.step('2. Sign out is visible',async()=>{
+    // ainella:assert-authenticated
+  });
 })`,
         },
         {
@@ -513,7 +535,7 @@ test('login-success',async({page})=>{
         AbortSignal.timeout(60000),
       );
       expect(otp.result, JSON.stringify(otp)).toBe("blocked");
-      expect(submissions).toBe(8);
+      expect(submissions).toBe(9);
     }
     queue.push(
       { op: "write", path: "unauthorized.ts", content: "must not run" },
@@ -623,4 +645,4 @@ test('login-success',async({page})=>{
     http.close();
     rmSync(dir, { recursive: true, force: true });
   }
-}, 180000);
+}, 300000);

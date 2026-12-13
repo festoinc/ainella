@@ -119,7 +119,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 6. Keep scenario expectations and test assertions aligned
 
-- [ ] Implement and verify task 6.
+- [x] Implement and verify task 6.
 
 **Start in** `src/agent.ts`, `src/verification.ts` and `tests/workflow.test.ts`.
 
