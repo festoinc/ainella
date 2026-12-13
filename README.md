@@ -162,6 +162,8 @@ A failed, blocked or inconclusive job can be packaged for the internal resolver 
 | `target` | The application under test is broken | Jira ticket (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`) or a local draft |
 | `unknown` | Needs the resolver's judgement | local draft until classified |
 
+After a clean cycle, `scripts/resolver/architecture.mjs` files the same kind of report for an architectural review of the generated tests (fixtures reuse, a shared sign-in helper, page objects, duplication, structure and determinism). Its fingerprint is the sorted category set, so the same architectural defect comments on the existing issue in later cycles.
+
 Classification is a first pass from the problem code and error text. The resolver, an operator-side AI process with access to the container and the application, may override the owner in the envelope before reporting. It first tries to settle the failure with internal resources and continue the run; only then does it file a report describing how the product should have prevented it.
 
 ## Docker job logs
