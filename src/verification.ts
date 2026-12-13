@@ -1,4 +1,5 @@
 import { uncovered, type Step } from "./expectations.ts";
+import { urlGuidance } from "./guidance.ts";
 import { AuthStop, otpMessage } from "./authentication.ts";
 import { unzipSync } from "fflate";
 import { Evidence, timedOut, visibleError } from "./evidence.ts";
@@ -247,6 +248,12 @@ export const credentialGuidance =
 export function validateSource(source: string) {
   if (/\{\{\s*(credentials\.(?:username|password|OTP)|QA_\w+)\s*\}\}/i.test(source))
     throw Error(credentialGuidance);
+  const flat = source.replace(/\\\//g, "/");
+  if (
+    /toHaveURL\(\s*[^)]*?(?:https?:\/\/|wss?:\/\/)/i.test(flat) ||
+    /toHaveURL\(\s*["'`]\s*\/\//i.test(flat)
+  )
+    throw Error(urlGuidance);
 }
 
 export class AttemptLimits {

@@ -13,7 +13,7 @@ const guidance = {
   ],
   PENDING_CHANGES: [
     "The checkout has pending changes.",
-    "Review repository_status and repository_diff before starting another change.",
+    "Call repository_diff with the failed job id, then job_recover with the action it returns (resume to repair those same files, commit to keep them) before starting another change.",
   ],
   REPEATED_FAILURE: [
     "The same operation failed twice.",

@@ -20,6 +20,22 @@ test("credential guard, bounded repairs, and matching JSON reports", async () =>
     expect(() =>
       validateSource("await code.fill('{{credentials.OTP}}')"),
     ).toThrow("QA_OTP");
+    expect(() =>
+      validateSource(
+        "await expect(page).toHaveURL(/^https:\\/\\/demo-stable-plus\\.therevpal\\.com\\/$/)",
+      ),
+    ).toThrow("cross-origin");
+    expect(() =>
+      validateSource(
+        'await expect(page).toHaveURL("https://example.org/dashboard")',
+      ),
+    ).toThrow("cross-origin");
+    expect(() =>
+      validateSource("expect(new URL(page.url()).pathname).toBe('/');"),
+    ).not.toThrow();
+    expect(() =>
+      validateSource("await expect(page).toHaveURL(/\\/dashboard$/);"),
+    ).not.toThrow();
     const limits = new AttemptLimits();
     limits.verify("1");
     expect(() => limits.verify("1")).toThrow("already ran");

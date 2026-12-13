@@ -1,4 +1,5 @@
 import { ts } from "ts-morph";
+import { urlGuidance } from "./guidance.ts";
 export function locate(source: string, id: string, single = false) {
   const tree = ts.createSourceFile(
     "spec.ts",
@@ -54,7 +55,7 @@ export type Step = {
   noRequestPath?: string;
 };
 
-export const expectationGuide = `For every step with expected, use a separate top-level await test.step("N. exact expected text", async () => { ... }) with a direct Playwright expect assertion inside. N is the one-based YAML step index. Keep the saved expectation unchanged. Use toBeDisabled() for disabled controls, separately for empty and username-only states. Never catch click or assertion failures. For steps with expectedPath or noRequestPath put // ainella:check N on its own line inside the step after other assertions. It expands to an exact pathname check or an observed empty submission using the submit Locator named submit. Preserve generated checks. Preserve other tests in shared files.`;
+export const expectationGuide = `For every step with expected, use a separate top-level await test.step("N. exact expected text", async () => { ... }) with a direct Playwright expect assertion inside. N is the one-based YAML step index. Keep the saved expectation unchanged. Use toBeDisabled() for disabled controls, separately for empty and username-only states. Never catch click or assertion failures. For steps with expectedPath or noRequestPath put // ainella:check N on its own line inside the step after other assertions. It expands to an exact pathname check or an observed empty submission using the submit Locator named submit. Preserve generated checks. Preserve other tests in shared files. ${urlGuidance}`;
 
 export const noRequest = (text: string) =>
   /\b(?:login|log in|sign.in|auth(?:entication)?)\b/i.test(text) &&

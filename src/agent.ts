@@ -21,7 +21,7 @@ import {
   dependencyMessage,
 } from "./authentication.ts";
 import { Evidence, timedOut, visibleError, type Summary } from "./evidence.ts";
-import { recordWrite, finishWrites } from "./recovery.ts";
+import { recordWrite, finishWrites, attempted, recordAttempt } from "./recovery.ts";
 import { networkPolicy } from "./network.ts";
 import { listCredentials, profileSecrets } from "./credentials.ts";
 import { profileContext } from "./core.ts";
@@ -232,9 +232,11 @@ async function runJob(
     return { result: e.blocked ? "blocked" : "failed", error: e.message };
   }
   let loginAssertion: string | undefined;
+  let loginCheck: ReturnType<typeof criterion>;
   if (auth) {
     try {
-      loginAssertion = assertion(criterion(s, target)!, s.surface);
+      loginCheck = criterion(s, target)!;
+      loginAssertion = assertion(loginCheck, s.surface);
     } catch (e) {
       if (e instanceof AuthStop) return stopped(e);
       throw e;
@@ -329,9 +331,18 @@ async function runJob(
       !!auth,
       s.steps,
     ).catch((e) => {
-      if (auth && !(e instanceof AuthStop))
-        throw new AuthStop(diagnostic(String(e)));
-      throw e;
+      if (!auth || e instanceof AuthStop) throw e;
+      const text = diagnostic(String(e));
+      if (
+        loginCheck &&
+        "landmark" in loginCheck &&
+        text.includes(loginCheck.landmark)
+      )
+        throw new AuthStop(text);
+      throw Error(
+        "Execution failure, not an authentication failure. The login interaction reached the expected state; fix the failing test step or assertion instead of the credentials.\n" +
+          text,
+      );
     });
   };
   if (runLinked) {
@@ -824,7 +835,13 @@ ${phaseInstructions}`;
               ]),
             ].sort())
               hash.update(path).update(read(path));
-            limits.verify(hash.digest("hex"));
+            const fingerprint = hash.digest("hex");
+            if (attempted(id, fingerprint))
+              throw new LimitError(
+                "Verification already ran on this exact code. Change the implementation before retrying.",
+              );
+            limits.verify(fingerprint);
+            recordAttempt(id, fingerprint);
             out = await verify(linked);
             const siblings = await verifySiblings(
               linked,

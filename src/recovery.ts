@@ -19,6 +19,7 @@ type Pending = {
   changes: Change[];
   verified: boolean;
   ready: boolean;
+  tried?: string[];
 };
 export const pending = (): Pending | null => c.get("pending");
 const digest = (s: string | Buffer) =>
@@ -111,6 +112,20 @@ export function details(p: Pending) {
     files: p.changes.map(({ path, kind }) => ({ path, kind })),
   };
 }
+// Verification attempts survive a resume so the same code is never re-run
+// blindly; a repair must change the implementation first.
+export function attempted(id: string, fingerprint: string) {
+  const p = pending();
+  return !!p && p.id === id && (p.tried ?? []).includes(fingerprint);
+}
+export function recordAttempt(id: string, fingerprint: string) {
+  const p = pending();
+  if (!p || p.id !== id) return;
+  c.put("pending", {
+    ...p,
+    tried: [...new Set([...(p.tried ?? []), fingerprint])],
+  });
+}
 export function takeOver(previous: string, id: string) {
   const p = pending();
   if (!p || p.id !== previous) throw Error("Pending job ownership changed");
@@ -170,13 +185,19 @@ function eligible(path: string) {
     return false;
   }
 }
+// Assignment from code (process.env, a variable, a placeholder) is not a
+// secret literal. Generated specs read credentials as process.env.QA_* and
+// must remain reviewable, otherwise the fix or commit action is unreachable.
+const runtimeValue =
+  /^(?:process\.|env\.|import\b|require\s*\(|\$\{|\{\{|\.\.\.|(?:const|let|var)\b|[\w$]+\s*\(|await\b)/;
 function sensitive(text: string) {
-  return (
-    c.clean(text) !== text ||
-    /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*\S/i.test(
-      text,
-    )
-  );
+  if (c.clean(text) !== text) return true;
+  if (/-----BEGIN [\w ]*PRIVATE KEY-----/.test(text)) return true;
+  for (const match of text.matchAll(
+    /\b(?:password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*(\S+)/gi,
+  ))
+    if (!runtimeValue.test(match[1])) return true;
+  return false;
 }
 
 function preview(path: string, remaining: number) {

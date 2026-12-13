@@ -138,7 +138,7 @@ authentication:
 
 For cookie-based sessions, configure an approved GET path such as `sessionCheck: /session` on the environment in `setup_project`. Use `success: { sessionPath: /session }` in place of the landmark. The check uses the API origin, falling back to the web origin, and requires a successful response with JSON `authenticated: true`. Redirects are disabled.
 
-Re-plan existing successful login scenarios that lack a criterion. For generated specs, Ainella expands `// ainella:assert-authenticated` inside the test after login into Playwright assertions and a runtime annotation. Verification requires both the generated check and evidence that it ran. Manual runs check the live session before accepting a pass. OTP challenges and unapproved dependencies block verification. Review the reported action before starting another run.
+Re-plan existing successful login scenarios that lack a criterion. For generated specs, Ainella expands `// ainella:assert-authenticated` inside the test after login into Playwright assertions and a runtime annotation. Verification requires both the generated check and evidence that it ran. Assert sign-in with the landmark, never with an absolute URL or origin: a cross-origin login or verification call is not a page navigation, so the browser URL can stay on the login origin while the signed-in application loads elsewhere. Manual runs check the live session before accepting a pass. OTP challenges and unapproved dependencies block verification. Review the reported action before starting another run. A failed assertion in a login scenario is reported as an execution failure unless the authenticated landmark itself is missing, so review the reported step before changing credentials.
 
 ## Docker job logs
 
@@ -201,7 +201,7 @@ await test.step("4. Submit disabled", async () => {
 })
 ```
 
-For path checks, put `// ainella:check N` on its own line inside the step, replacing N with the step number. Ainella expands it when writing the spec. The route check compares the exact pathname. The empty submission check starts observing requests before a forced click on the locator named `submit`, watches for 500 ms after the click and asserts zero requests to the configured pathname. Use the actual login endpoint for your application.
+For path checks, put `// ainella:check N` on its own line inside the step, replacing N with the step number. Ainella expands it when writing the spec. The route check compares the exact pathname. Record `expectedPath` only for a route that actually changed in the same document: never derive a route, host or path from network requests, redirects or another origin. The empty submission check starts observing requests before a forced click on the locator named `submit`, watches for 500 ms after the click and asserts zero requests to the configured pathname. Use the actual login endpoint for your application.
 
 The reporter checks which numbered steps executed successful assertions. It flags missing checks and requires the disabled matcher for disabled states. Review the assertion logic for application-specific expectations. For manual runs Ainella requires a supporting quote from a live observation for each expected step. A screenshot or page snapshot alone cannot establish absence of network requests.
 

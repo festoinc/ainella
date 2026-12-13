@@ -166,7 +166,7 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
         shouldPoll: false,
         problem: { code: "PENDING_CHANGES", retryable: false },
       });
-      expect(blocked.nextAction).toMatch(/repository_status.*repository_diff/);
+      expect(blocked.nextAction).toMatch(/repository_diff.*job_recover/);
       const { tool, arguments: args } = failed.nextCall;
       const before = await call(tool, args);
       expect(before.previews.map((x: any) => x.content)).toEqual(
