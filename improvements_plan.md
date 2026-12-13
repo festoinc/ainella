@@ -69,7 +69,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 2. Restrict planning to scenario writes
 
-- [ ] Implement and verify task 2.
+- [x] Implement and verify task 2.
 
 **Start in** `src/actions.ts`, `src/agent.ts` and `tests/workflow.test.ts`.
 
@@ -81,7 +81,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 3. Recover from partially completed jobs
 
-- [ ] Implement and verify task 3.
+- [x] Implement and verify task 3.
 
 **Start in** `src/core.ts`, `src/agent.ts`, `src/server.ts` and `src/instructions.ts`. Use task 7 for review.
 

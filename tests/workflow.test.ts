@@ -105,6 +105,17 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         path: ".ainella/scenarios/checkout.yaml",
         content: JSON.stringify(scenario),
       },
+      {
+        op: "write",
+        path: ".ainella/scenarios/payment.yaml",
+        content: JSON.stringify({
+          ...scenario,
+          id: "payment",
+          title: "Payment",
+          mode: "automated",
+          proposedImplementationFile: "tests/ui/payment.spec.ts",
+        }),
+      },
       { op: "finish", summary: "saved" },
     );
     const execute = (tool: string) =>
@@ -112,8 +123,21 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         { id: "job", tool, args: { id: "checkout" } },
         AbortSignal.timeout(90000),
       );
-    await execute("test_planning");
-    expect(c.search("orders")).toHaveLength(1);
+    expect(await execute("test_planning")).toMatchObject({
+      savedIds: ["checkout", "payment"],
+      verified: false,
+    });
+    expect(
+      c
+        .search("orders")
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(["checkout", "payment"]);
+    expect(c.search("payment")[0].implementation).toBeUndefined();
+    expect(() => c.read("tests/ui/payment.spec.ts")).toThrow();
+    expect(prompts[0].messages[0].content).not.toMatch(
+      /call verify|fixtures|process.env/,
+    );
     expect(prompts[0].tool_choice).toBe("required");
     expect(prompts[0].tools.map((t: any) => t.function.name)).toContain(
       "write",
@@ -126,6 +150,45 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         (m: any) => m.role === "tool" && m.content.includes("Checkout"),
       ),
     ).toBe(true);
+    const rejected = {
+      op: "write",
+      path: ".ainella/scenarios/rejected.yaml",
+      content: JSON.stringify({ ...scenario, id: "rejected" }),
+    };
+    vi.stubEnv("AINELLA_MAX_AGENT_STEPS", "8");
+    queue.push(
+      rejected,
+      { op: "navigate", url },
+      { ...rejected, path: "tests/ui/rejected.spec.ts" },
+      { ...rejected, path: ".ainella/knowledge/rejected.yaml" },
+      { ...rejected, content: "id: incomplete" },
+      {
+        ...rejected,
+        content: JSON.stringify({
+          ...scenario,
+          id: "rejected",
+          implementation: { file: "tests/ui/rejected.spec.ts" },
+        }),
+      },
+      { op: "wait", question: "Which feature should I investigate next?" },
+    );
+    expect(await execute("test_planning")).toMatchObject({ savedIds: [] });
+    const events = c.activity("job");
+    expect(
+      events.some((e) =>
+        e.detail.diagnosis?.includes("Investigate before saving"),
+      ),
+    ).toBe(true);
+    expect(
+      events.filter((e) => e.detail.category === "invalid_arguments"),
+    ).toHaveLength(2);
+    for (const path of [
+      rejected.path,
+      "tests/ui/rejected.spec.ts",
+      ".ainella/knowledge/rejected.yaml",
+    ])
+      expect(() => c.read(path)).toThrow();
+    vi.stubEnv("AINELLA_MAX_AGENT_STEPS", "4");
     queue.push(
       { op: "navigate", url },
       {
@@ -150,7 +213,9 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       "rename",
       AbortSignal.timeout(20000),
     );
-    expect(c.search()[0].title).toBe("Checkout page");
+    expect(c.search().find((x) => x.id === "checkout")?.title).toBe(
+      "Checkout page",
+    );
     if (process.env.TEST_INSTALL) {
       const path = "tests/ui/checkout.spec.ts";
       const source =

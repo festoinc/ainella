@@ -29,7 +29,7 @@ write(
     steps: [{ action: "Open" }],
   }),
 );
-await commit();
+await commit([".ainella/scenarios/demo.yaml"]);
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];

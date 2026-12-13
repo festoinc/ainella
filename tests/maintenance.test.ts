@@ -31,7 +31,7 @@ test("scoped edits and confirmed deletion in shared specs", async () => {
       sibling +
       "\n});";
     c.write(spec, code);
-    c.put("files", [spec]);
+    c.put("files", [spec, ...["cart", "cart-more", "other"].map(path)]);
     await c.commit();
     await c.index();
     const signal = AbortSignal.timeout(60000);

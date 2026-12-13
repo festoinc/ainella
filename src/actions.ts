@@ -3,6 +3,9 @@ import type { Page } from "playwright";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 const text = z.string().min(1);
+export const planningPath = text.regex(
+  /^\.ainella\/scenarios\/(?:[\w-]+\/)*[\w-]+\.yaml$/,
+);
 const url = z.url({ protocol: /^https?$/ });
 const locatorFields = {
   role: z
@@ -126,7 +129,10 @@ export function qaTools(
         phase === "test_planning" && op === "write"
           ? "Save a complete YAML scenario under .ainella/scenarios/ after actual investigation."
           : description,
-      inputSchema: z.strictObject(fields),
+      inputSchema:
+        phase === "test_planning" && op === "write"
+          ? z.strictObject({ path: planningPath, content: text })
+          : z.strictObject(fields),
       execute: async (input) => dispatch({ ...input, op }),
     });
   }

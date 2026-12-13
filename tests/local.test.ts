@@ -8,12 +8,20 @@ test("local mode initializes once, persists edits and blocks remote operations",
     .stubEnv("DATA_DIR", dir);
   try {
     const c = await import("../src/core.ts");
+    c.put("auto", false);
     await c.initializeWorkspace();
+    const { review } = await import("../src/recovery.ts");
+    const initial = review();
+    expect(initial.commits).toBe("");
+    expect(initial.commitPaths).toContain("fixtures/test.ts");
+    expect(await c.git("diff", "--cached", "--name-only")).toBe("");
+    await c.commit();
+    c.put("auto", true);
     expect(await c.git("remote")).toBe("");
     expect(c.read("fixtures/test.ts")).toContain("playwright");
     await c.branch();
     c.write(".ainella/knowledge/test.md", "local change");
-    const head = (await c.commit())?.head;
+    const head = (await c.commit([".ainella/knowledge/test.md"]))?.head;
     expect(head).toBeTruthy();
     await c.initializeWorkspace();
     expect((await c.status())?.head).toBe(head);

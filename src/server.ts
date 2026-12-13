@@ -1,3 +1,10 @@
+import {
+  pending,
+  review,
+  details,
+  takeOver,
+  commitPending,
+} from "./recovery.ts";
 import { configureEnvironments, policySummary } from "./network.ts";
 import { editTarget, deleteTarget, target } from "./maintenance.ts";
 import { managerInstructions, delegationDescriptions } from "./instructions.ts";
@@ -16,13 +23,29 @@ import { agent } from "./agent.ts";
 const { get, put, list, env, log, clean } = c;
 const token = env.AINELLA_ACCESS_TOKEN;
 if (!token) throw Error("Set AINELLA_ACCESS_TOKEN");
-const app = Fastify();
+export const app = Fastify();
 const jobs = () => list("job:");
 const events = () =>
   c.db.prepare("select * from events order by seq desc limit 100").all();
 function jobStatus(j: any) {
   if (!j) throw Error("Unknown job. Stop polling and check job_list.");
   const shouldPoll = ["running", "queued"].includes(j.status);
+  const p = pending();
+  if (
+    p &&
+    p.id === j.id &&
+    ["failed", "cancelled", "interrupted"].includes(j.status)
+  ) {
+    return {
+      ...j,
+      ...details(p),
+      shouldPoll: false,
+      requiresReview: true,
+      nextAction:
+        "STOP POLLING. Review pending files and ask whether to resume or commit eligible scenarios locally.",
+      nextCall: { tool: "repository_diff", arguments: { id: j.id } },
+    };
+  }
   const waiting = j.status === "waiting_for_input";
   return {
     status: j.status,
@@ -66,6 +89,7 @@ function enqueue(tool: string, args: any) {
     status: "queued",
     time: new Date().toISOString(),
   };
+  if (args.ownerId) takeOver(args.ownerId, j.id);
   const ctrl = new AbortController();
   controllers.set(j.id, ctrl);
   save(j);
@@ -79,6 +103,7 @@ function enqueue(tool: string, args: any) {
       j.status = "running";
       j.startedAt = new Date().toISOString();
       save(j);
+
       if (!tool.startsWith("repository_"))
         put("objective", args.objective || tool);
       j.output = await perform(tool, args, j, signal);
@@ -87,6 +112,10 @@ function enqueue(tool: string, args: any) {
       j.error = String(e);
       j.status = signal.aborted ? "cancelled" : "failed";
     } finally {
+      const p = pending();
+      if (p && p.id === j.id) j.changes = details(p);
+      else if (get("writes:" + j.id))
+        j.changes = { ...get("writes:" + j.id), pendingPaths: [] };
       j.endedAt = new Date().toISOString();
       controllers.delete(j.id);
       save(j);
@@ -170,7 +199,11 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
         if (!get("files", []).length) await c.branch();
         put("draftBranch", true);
       }
+      if (pending()) throw Error("Review pending job first");
       c.write(".ainella/project.yaml", stringify(p));
+      put("files", [
+        ...new Set([...get("files", []), ".ainella/project.yaml"]),
+      ]);
       put("project", p);
       if (c.auto()) await c.commit();
       put("draftBranch", false);
@@ -185,8 +218,14 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
       return { inventory: await c.index(), ...coverage() };
     case "repository_sync":
       return c.sync();
-    case "repository_commit":
-      return c.commit();
+    case "repository_commit": {
+      const p = pending();
+      if (p && get("job:" + p.id)?.status !== "completed")
+        throw Error(
+          "Use repository_diff with job id " + p.id + " before recovery",
+        );
+      return p ? commitPending(p.id, signal) : c.commit();
+    }
     case "repository_push":
       return c.push(a.confirm);
     default:
@@ -256,7 +295,8 @@ const schemas: Record<string, any> = {
   coverage_analyze: task,
   repository_status: {},
   repository_sync: {},
-  repository_diff: {},
+  repository_diff: { id: str.optional() },
+  job_recover: { id: str, action: z.enum(["resume", "commit"]), confirm: str },
   repository_commit: {},
   repository_push: {
     confirm: str
@@ -285,6 +325,75 @@ async function invoke(name: string, a: any) {
     case "job_cancel":
       controllers.get(a.id)?.abort();
       return { requested: controllers.has(a.id) };
+    case "job_recover": {
+      const j = get("job:" + a.id);
+      if (!j || !["failed", "cancelled", "interrupted"].includes(j.status))
+        throw Error("Job is not awaiting recovery");
+      if (controllers.size) throw Error("Wait for active jobs before recovery");
+      const result = review(j.id);
+      if (
+        !("actions" in result) ||
+        !result.actions.some(
+          (x) =>
+            x.arguments.action === a.action &&
+            x.arguments.confirm === a.confirm,
+        )
+      )
+        throw Error(
+          "Review changed or action unavailable. Call repository_diff again with this job id.",
+        );
+      const p = pending()!;
+      if (a.action === "commit") {
+        const ctrl = new AbortController();
+        controllers.set(j.id, ctrl);
+        const work = tail
+          .then(async () => {
+            await c.index();
+            const current = review(j.id);
+            if (
+              !("actions" in current) ||
+              !current.actions.some(
+                (x) =>
+                  x.arguments.action === "commit" &&
+                  x.arguments.confirm === a.confirm,
+              )
+            )
+              throw Error("Review changed. Call repository_diff again.");
+            const repository = await commitPending(j.id, ctrl.signal, true);
+            save({
+              ...j,
+              status: "recovered",
+              recoveryCommit: repository?.head,
+            });
+            return {
+              shouldPoll: false,
+              status: "recovered",
+              repository,
+              savedIds: details(p).savedIds,
+            };
+          })
+          .finally(() => controllers.delete(j.id));
+        tail = work.then(
+          () => {},
+          () => {},
+        );
+        return work;
+      }
+      const next = enqueue(j.tool, {
+        ...j.args,
+        resuming: true,
+        ownerId: j.id,
+        sessionId: j.args.sessionId ?? j.id,
+        prior: {
+          written: true,
+          savedIds: details(p).savedIds,
+          specPath: p.changes.find((x) => x.path.endsWith(".spec.ts"))?.path,
+          pendingPaths: details(p).pendingPaths,
+        },
+      });
+      save({ ...j, status: "resumed", resumedJobId: next.jobId });
+      return next;
+    }
     case "job_resume": {
       const j = get("job:" + a.id);
       if (j?.status !== "waiting_for_input") throw Error("Not waiting");
@@ -294,6 +403,7 @@ async function invoke(name: string, a: any) {
           ? { credentialProfile: a.credentialProfile }
           : {}),
         resuming: true,
+        ownerId: pending()?.id === j.id ? j.id : undefined,
         sessionId: j.args.sessionId ?? j.id,
         ...(j.tool === "setup_project"
           ? { config: JSON.parse(a.answer) }
@@ -326,10 +436,7 @@ async function invoke(name: string, a: any) {
     case "repository_status":
       return c.status();
     case "repository_diff":
-      return {
-        working: await c.git("diff", "HEAD"),
-        commits: await c.git("log", "-p", "HEAD", "--not", "--remotes"),
-      };
+      return review(a.id);
     default:
       return enqueue(name, a);
   }
@@ -459,4 +566,5 @@ app.post("/mcp", async (req, res) => {
 });
 await c.initializeWorkspace();
 await app.register(assets, { root: resolve("ui/dist") });
-await app.listen({ host: env.HOST || "127.0.0.1", port: 3000 });
+if (!env.VITEST)
+  await app.listen({ host: env.HOST || "127.0.0.1", port: 3000 });

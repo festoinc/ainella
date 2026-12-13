@@ -181,27 +181,49 @@ export async function branch() {
     throw Error("Review pending changes before starting another task");
   await git("switch", "-c", "ainella/" + randomUUID());
 }
-export async function commit() {
+export async function commit(selected?: string[], signal?: AbortSignal) {
+  if (get("pending") && !selected) throw Error("Review pending job first");
   if (!(await status())?.changes) return status();
-  const paths = [
-    ...new Set([
-      ...(existsSync(root + "/.ainella") ? [".ainella"] : []),
-      ...get("files", []),
-    ]),
-  ] as string[];
+  const paths: string[] = selected ?? get("files", []);
   if (!paths.length) throw Error("No managed files");
+  signal?.throwIfAborted();
   await git("add", "--", ...paths);
-  const diff = await git("diff", "--cached");
-  if (diff.includes("[redacted]")) throw Error("Review potential secret");
-  await git(
-    "-c",
-    "user.name=" + (env.GIT_AUTHOR_NAME || "Ainella"),
-    "-c",
-    "user.email=" + (env.GIT_AUTHOR_EMAIL || "qa@ainella.local"),
-    "commit",
-    "-m",
-    "test: " + get("objective", "update QA project").slice(0, 100),
-  );
+  try {
+    const diff = await git("diff", "--cached", "--", ...paths);
+    if (diff.includes("[redacted]")) throw Error("Review potential secret");
+    signal?.throwIfAborted();
+    const owner = get("pending");
+    if (owner) {
+      const state = await status();
+      if (
+        state?.branch !== owner.branch ||
+        state?.head !== owner.head ||
+        owner.changes.some(
+          (x: { path: string; hash: string }) =>
+            createHash("sha256").update(read(x.path)).digest("hex") !== x.hash,
+        )
+      )
+        throw Error("Pending checkout changed before commit");
+    }
+    signal?.throwIfAborted();
+    await git(
+      "-c",
+      "user.name=" + (env.GIT_AUTHOR_NAME || "Ainella"),
+      "-c",
+      "user.email=" + (env.GIT_AUTHOR_EMAIL || "qa@ainella.local"),
+      "commit",
+      "--only",
+      "-m",
+      "test: " + get("objective", "update QA project").slice(0, 100),
+      "--",
+      ...paths,
+    );
+  } catch (error) {
+    // Job paths were unstaged before this operation. Preserve the working files.
+    if (get("pending")) await git("restore", "--staged", "--", ...paths);
+    throw error;
+  }
+  put("pending", null);
   put("files", []);
   return status();
 }
@@ -321,6 +343,10 @@ export const scenario = z
     steps: z
       .array(z.object({ action: z.string(), expected: z.string().optional() }))
       .min(1),
+    proposedImplementationFile: z
+      .string()
+      .regex(/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.spec\.ts$/)
+      .optional(),
     implementation: z.object({ file: z.string() }).passthrough().optional(),
     evaluation: z
       .object({
