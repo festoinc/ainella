@@ -50,3 +50,11 @@ test("the authenticated expansion never masks the landmark assertion", async () 
   expect(api).toContain("ainella-authenticated");
   expect(api).not.toContain("authBody");
 });
+
+test("a pasted whole spec is accepted while a loose fragment must be one test", async () => {
+  const { looksLikeCompleteSpec } = await import("../src/maintenance.ts");
+  expect(looksLikeCompleteSpec("import {test} from './fixtures'\ntest('id', () => {})")).toBe(true);
+  expect(looksLikeCompleteSpec("test.describe('x', () => { test('id', () => {}) })")).toBe(true);
+  expect(looksLikeCompleteSpec("test('id', () => {})")).toBe(false);
+  expect(looksLikeCompleteSpec("test('id', () => {});test('other', () => {})")).toBe(false);
+});

@@ -8,6 +8,15 @@ import { z } from "zod";
 import * as c from "./core.ts";
 import { model, verifyTest } from "./agent.ts";
 
+// A pasted whole spec carries imports or a describe block; a bare replacement
+// fragment does not. Only the former may contain other test declarations.
+export function looksLikeCompleteSpec(source: string) {
+  return (
+    /^\s*(?:import\b|const\s+\w+\s*=\s*require\()/m.test(source) ||
+    /test\.describe\s*\(/.test(source)
+  );
+}
+
 export const target = z.enum(["scenario", "test", "both"]);
 type Selection = { id: string; target: z.infer<typeof target> };
 type Edit = Selection & {
@@ -252,7 +261,15 @@ export async function editTarget(a: Edit, jobId: string, signal: AbortSignal) {
   }
   if (linked && testSource) {
     testSource = expandChecks(testSource, steps);
-    const replacement = locate(testSource, s.id, true);
+    // Accept the declaration on its own or a complete file: locate the single
+    // declaration that carries the scenario id and splice only that block, so a
+    // caller that pasted the whole spec is not rejected for including imports.
+    // A loose fragment must still be exactly one declaration.
+    const replacement = locate(
+      testSource,
+      s.id,
+      !looksLikeCompleteSpec(testSource),
+    );
     if (!/^test\s*\(/.test(testSource.slice(replacement.start)))
       throw Error(
         "Use a runnable test declaration without only, skip or fixme",
