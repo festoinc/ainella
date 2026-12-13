@@ -132,6 +132,22 @@ export function classify(input: {
       owner: "setup",
       hint: "Run setup_project with environments, policies, roles and features.",
     };
+  // Provider/tooling and input-contract failures are Ainella's own defects: the
+  // engine must recover or the tool must accept the documented combinations.
+  if (
+    /no (?:edit )?tool call|toolchoice|did not contain a call|did not supply a valid edit/i.test(
+      input.error,
+    )
+  )
+    return {
+      owner: "internal",
+      hint: "The model returned no required tool call. Retry once, then report a structured problem.",
+    };
+  if (/use an objective or explicit edits|not both|priority|both set/i.test(input.error))
+    return {
+      owner: "internal",
+      hint: "The tool rejected a documented argument combination; accepting it or naming the field to drop is the fix.",
+    };
   if (["PENDING_CHANGES", "REPEATED_FAILURE", "ATTEMPT_LIMIT"].includes(code))
     return {
       owner: "internal",

@@ -95,6 +95,29 @@ test("scoped edits and confirmed deletion in shared specs", async () => {
     expect(c.read(spec)).toBe(code);
     expect(c.search().find((x) => x.id === "cart").title).toBe("Open cart");
     expect((await c.status())?.changes).toBe("");
+    // Explicit edits win over an objective: accepting both prevents a blind retry.
+    c.put("project", {
+      environments: {
+        demo: { webUrl: "http://127.0.0.1:9/", networkPolicy: "allow-all" },
+      },
+    });
+    const both = await editTarget(
+      {
+        id: "cart",
+        target: "test",
+        objective: "describe the same change",
+        testSource: "test('[cart] opens',async()=>{expect(3).toBe(3)});",
+      },
+      "edit-both",
+      signal,
+    ).then(
+      () => null,
+      (e) => String(e),
+    );
+    // The argument combination is accepted: any failure comes from verification
+    // in this fixture environment, never from rejecting both fields.
+    expect(both ?? "").not.toMatch(/not both|objective or explicit/);
+    c.put("project", null);
     const remove = async (id: string, target: "test" | "scenario" | "both") => {
       const preview = await deleteTarget({ id, target }, signal);
       if (!("token" in preview)) throw Error();

@@ -119,3 +119,29 @@ test("a sign-in helper must be reused and specs live under tests/ui or tests/api
   expect(specLocation("tests/auth/login.spec.ts")).toBe(false);
   expect(specLocation("login.spec.ts")).toBe(false);
 });
+
+test("resolver classifies a missing tool call and a rejected argument pair", async () => {
+  const { classify } = await import("../src/diagnosis.ts");
+  expect(
+    classify({
+      tool: "test_edit",
+      outcome: "failed",
+      error:
+        "AI_ToolChoiceViolationError: Model response did not contain a call to the required tool 'edit'.",
+    }).owner,
+  ).toBe("internal");
+  expect(
+    classify({
+      tool: "test_edit",
+      outcome: "failed",
+      error: "Error: Use an objective or explicit edits, not both",
+    }).owner,
+  ).toBe("internal");
+  expect(
+    classify({
+      tool: "test_run",
+      outcome: "failed",
+      error: "Error: Configure an approved environment",
+    }).owner,
+  ).not.toBe("internal");
+});
