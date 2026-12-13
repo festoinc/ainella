@@ -1,3 +1,4 @@
+import { authentication } from "./authentication.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Project } from "ts-morph";
 import { DatabaseSync } from "node:sqlite";
@@ -343,6 +344,7 @@ export const scenario = z
     steps: z
       .array(z.object({ action: z.string(), expected: z.string().optional() }))
       .min(1),
+    authentication: authentication.optional(),
     proposedImplementationFile: z
       .string()
       .regex(/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.spec\.ts$/)

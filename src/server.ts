@@ -108,6 +108,14 @@ function enqueue(tool: string, args: any) {
         put("objective", args.objective || tool);
       j.output = await perform(tool, args, j, signal);
       j.status = j.output?.question ? "waiting_for_input" : "completed";
+      if (
+        j.output?.error &&
+        ["blocked", "failed"].includes(j.output.result) &&
+        pending()?.id === j.id
+      ) {
+        j.status = "failed";
+        j.error = j.output.error;
+      }
     } catch (e) {
       j.error = String(e);
       j.status = signal.aborted ? "cancelled" : "failed";
@@ -253,7 +261,7 @@ const schemas: Record<string, any> = {
     config: z
       .record(z.string(), z.unknown())
       .describe(
-        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl and networkPolicy (allow-all by default for new environments, restricted for manual exploration with allowedMethods), roles with credentialsRef set to a credentials.yaml profile name from credentials_list, policies, features",
+        "Partial non-secret name, description, environments keyed by name with webUrl/apiUrl, optional sessionCheck (approved GET path returning authenticated boolean) and networkPolicy (allow-all by default for new environments, restricted for manual exploration with allowedMethods), roles with credentialsRef set to a credentials.yaml profile name from credentials_list, policies, features",
       ),
   },
   credentials_list: {},

@@ -1,3 +1,4 @@
+import { sessionPath } from "./authentication.ts";
 import type { Browser, Request } from "playwright";
 import { z } from "zod";
 
@@ -5,6 +6,7 @@ export const httpMethod = z.string().regex(/^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]*$/);
 const environment = z
   .object({
     webUrl: z.url({ protocol: /^https?$/ }).optional(),
+    sessionCheck: sessionPath.optional(),
     apiUrl: z.url({ protocol: /^https?$/ }).optional(),
     networkPolicy: z.enum(["allow-all", "restricted"]).optional(),
     allowedMethods: z.array(httpMethod).optional(),

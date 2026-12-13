@@ -1,0 +1,148 @@
+import { z } from "zod";
+import type { Page } from "playwright";
+
+export const visibleError =
+  /\b(network error|failed to fetch|something went wrong|unable to connect|connection failed|request failed|invalid credentials|login failed|sign.in failed)\b/i;
+export const sessionPath = z
+  .string()
+  .regex(/^\/[a-zA-Z0-9_/-]+$/)
+  .refine((p) => !p.includes("//"));
+export const authentication = z
+  .object({
+    profile: z.string().min(1),
+    success: z
+      .union([
+        z.strictObject({ landmark: z.string().trim().min(1).max(120) }),
+        z.strictObject({ sessionPath }),
+      ])
+      .optional(),
+  })
+  .loose();
+export type Criterion = NonNullable<z.infer<typeof authentication>["success"]>;
+
+type LoginScenario = {
+  id?: string;
+  title?: string;
+  surface?: string;
+  authentication?: { success?: Criterion };
+};
+type Environment = { sessionCheck?: string; webUrl?: string; apiUrl?: string };
+export function positiveLogin(s: LoginScenario) {
+  const intent = [s.id, s.title].join(" ").replace(/[-_]/g, " ");
+  return (
+    !!s.authentication?.success ||
+    (/\b(log ?in|sign ?in|authentication|authenticate|authenticated session)\b/i.test(
+      intent,
+    ) &&
+      !/\b(invalid|incorrect|wrong|unsuccessful|fail\w*|negative|reject\w*|denied|missing|required|empty|blank|validation|expired|locked|unauthorized|error|logout|sign out|form|page|forgot|reset)\b/i.test(
+        intent,
+      ))
+  );
+}
+
+export class AuthStop extends Error {
+  readonly blocked: boolean;
+  constructor(message: string, blocked = false) {
+    super(message);
+    this.blocked = blocked;
+  }
+}
+export const otpMessage =
+  "Authentication requires a one-time code. Provide an approved test session or a profile without OTP.";
+export const dependencyMessage =
+  "Authentication dependency is unapproved. Review the environment and approve the required dependency.";
+const challenge =
+  /\b(otp|one[- ]time (?:password|code|passcode)|verification code|enter (?:the |your )?(?:security|authentication) code|two[- ]factor authentication)\b/i;
+const loginError = new RegExp(
+  visibleError.source +
+    "|\\b(?:invalid (?:login|password|username)|incorrect (?:password|username)|access denied|unauthorized|internal server error|page not found|authentication failed|login error|bad credentials)\\b",
+  "i",
+);
+export function criterion(
+  s: LoginScenario,
+  target: Environment,
+): Criterion | undefined {
+  const check = s.authentication?.success;
+  if (!check && positiveLogin(s))
+    throw new AuthStop(
+      "Re-plan login with an observed authentication.success landmark or approved sessionPath.",
+      true,
+    );
+  if (check && "landmark" in check && s.surface === "api")
+    throw new AuthStop(
+      "Configure an approved sessionCheck for API login.",
+      true,
+    );
+  if (
+    check &&
+    "sessionPath" in check &&
+    target.sessionCheck !== check.sessionPath
+  )
+    throw new AuthStop(dependencyMessage, true);
+  return check;
+}
+
+export async function confirmLogin(
+  page: Page,
+  check: Criterion,
+  target: Environment,
+  before: string | undefined,
+  blocked: boolean,
+) {
+  const body = await page.locator("body").ariaSnapshot();
+  if (challenge.test(body)) throw new AuthStop(otpMessage, true);
+  if (loginError.test(body))
+    throw new AuthStop("The application displayed a login error.");
+  if (before === undefined)
+    throw new AuthStop(
+      "Use the selected credentials.yaml profile to observe authentication first.",
+      true,
+    );
+  if ("landmark" in check) {
+    if (before.includes(check.landmark))
+      throw Error("Choose a landmark absent before login.");
+    if (await page.getByText(check.landmark, { exact: true }).isVisible())
+      return;
+  } else {
+    if (target.sessionCheck !== check.sessionPath)
+      throw new AuthStop(dependencyMessage, true);
+    const response = await page.request.get(
+      new URL(check.sessionPath, target.apiUrl || target.webUrl).href,
+      { maxRedirects: 0, timeout: 10000 },
+    );
+    if (
+      response.ok() &&
+      (await response.json().catch(() => null))?.authenticated === true
+    )
+      return;
+  }
+  if (blocked) throw new AuthStop(dependencyMessage, true);
+  throw new AuthStop("No positive evidence of an authenticated session.");
+}
+
+// Expand once when writing the spec so the repository remains runnable without Ainella.
+export const marker = "// ainella:assert-authenticated";
+export function assertion(check: Criterion, surface: string) {
+  const ui = surface !== "api";
+  const guard = ui
+    ? `const authBody = await page.locator("body").ariaSnapshot();
+if (${challenge}.test(authBody)) throw new Error(${JSON.stringify(otpMessage)});
+if (${loginError}.test(authBody)) throw new Error("Visible login error");`
+    : "";
+  const proof =
+    "landmark" in check
+      ? `await expect(page.getByText(${JSON.stringify(check.landmark)}, { exact: true })).toBeVisible();`
+      : `const session = await ${ui ? "page.request" : "request"}.get(new URL(${JSON.stringify(check.sessionPath)}, process.env.API_URL || process.env.BASE_URL).href, { maxRedirects: 0 });
+expect(session.ok()).toBe(true);
+expect((await session.json()).authenticated).toBe(true);`;
+  return (
+    (ui
+      ? `try {
+${proof.replace(/^/gm, "  ")}
+} finally {
+${guard.replace(/^/gm, "  ")}
+}`
+      : proof) +
+    '\ntest.info().annotations.push({ type: "ainella-authenticated" });'
+  );
+}

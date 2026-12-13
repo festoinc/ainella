@@ -14,12 +14,32 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
   let authenticated = false,
     callCount = 0;
   const prompts: any[] = [];
+  let submissions = 0;
+  let afterLogin = "<button>Sign out</button>";
   const http = createServer(async (req, res) => {
     if (req.url?.startsWith("/dummy-secret")) {
       res.setHeader("Content-Type", "text/html");
       return res.end(
         '<div role="alert">Network Error dummy-secret</div><script>console.error("dummy-secret")</script>',
       );
+    }
+    if (req.url === "/signin" || req.url?.startsWith("/account"))
+      res.setHeader("Content-Type", "text/html");
+    if (req.url === "/signin")
+      return res.end(
+        '<form method="post" action="/account"><label>User<input name="user"></label><label>Password<input name="password" type="password"></label><button>Login</button></form>',
+      );
+    if (req.url === "/account") {
+      submissions++;
+      let body = "";
+      for await (const part of req) body += part;
+      const fields = new URLSearchParams(body);
+      if (
+        fields.get("user") !== "fake-account" ||
+        fields.get("password") !== "fake-secret"
+      )
+        return res.end("Invalid credentials");
+      return res.end("<html><body>" + afterLogin + "</body></html>");
     }
     if (req.url === "/profile") {
       authenticated =
@@ -405,6 +425,96 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     );
     expect(c.activity("job").some((e) => e.detail.shot)).toBe(true);
     vi.stubEnv("AINELLA_MAX_AGENT_STEPS", "6");
+    const login = {
+      ...scenario,
+      id: "login-success",
+      title: "Successful login",
+      mode: "manual",
+      authentication: { profile: "sample", success: { landmark: "Sign out" } },
+    };
+    const loginActions = [
+      { op: "navigate", url: url + "/signin" },
+      { op: "fill", label: "User", value: "{{credentials.username}}" },
+      { op: "fill", label: "Password", value: "{{credentials.password}}" },
+      { op: "click", role: "button", name: "Login" },
+    ];
+    const loginPath = ".ainella/scenarios/login-success.yaml";
+    queue.push(
+      ...loginActions,
+      { op: "write", path: loginPath, content: JSON.stringify(login) },
+      { op: "finish", summary: "saved" },
+    );
+    const planned = await agent(
+      { id: "plan-login", tool: "test_planning", args: {} },
+      AbortSignal.timeout(30000),
+    );
+    expect(planned.savedIds, JSON.stringify(planned)).toEqual([login.id]);
+    for (const [idx, [html, result]] of [
+      [afterLogin, "passed"],
+      ["", "failed"],
+      ["Internal server error", "failed"],
+      ["Enter verification code", "blocked"],
+      ["<button>Sign out</button>Invalid credentials", "failed"],
+    ].entries()) {
+      afterLogin = html;
+      queue.push(...loginActions, {
+        op: "finish",
+        summary: "signed in",
+        result: "passed",
+      });
+      const run = await agent(
+        { id: "login-" + idx, tool: "test_run", args: { id: login.id } },
+        AbortSignal.timeout(30000),
+      );
+      expect(run.result, JSON.stringify(run)).toBe(result);
+      expect(submissions).toBe(idx + 2);
+    }
+    if (process.env.TEST_INSTALL) {
+      afterLogin = "<button>Sign out</button>";
+      const path = "tests/ui/login-success.spec.ts";
+      queue.push(
+        { op: "read", path: "fixtures/test.ts" },
+        {
+          op: "write",
+          path,
+          content: `import {test,expect} from '../../fixtures/test';
+test('login-success',async({page})=>{
+  if(!process.env.QA_USERNAME || !process.env.QA_PASSWORD)throw Error('Missing profile');
+  await page.goto('/signin');
+  await page.getByLabel('User').fill(process.env.QA_USERNAME);
+  await page.getByLabel('Password').fill(process.env.QA_PASSWORD);
+  await page.getByRole('button',{name:'Login'}).click();
+  // ainella:assert-authenticated
+})`,
+        },
+        {
+          op: "write",
+          path: loginPath,
+          content: JSON.stringify({
+            ...login,
+            mode: "automated",
+            implementation: { file: path },
+          }),
+        },
+        { op: "verify" },
+      );
+      const implemented = await agent(
+        {
+          id: "implement-login",
+          tool: "test_implementation",
+          args: { id: login.id },
+        },
+        AbortSignal.timeout(60000),
+      );
+      expect(implemented.result, JSON.stringify(implemented)).toBe("passed");
+      afterLogin = "Enter verification code";
+      const otp = await agent(
+        { id: "otp-login", tool: "test_run", args: { id: login.id } },
+        AbortSignal.timeout(60000),
+      );
+      expect(otp.result, JSON.stringify(otp)).toBe("blocked");
+      expect(submissions).toBe(8);
+    }
     queue.push(
       { op: "write", path: "unauthorized.ts", content: "must not run" },
       { op: "read", path: 11 },

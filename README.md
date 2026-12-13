@@ -114,6 +114,21 @@ Call the MCP tool `credentials_list` with `{}` or send a bearer-authenticated `G
 
 A missing file returns an empty list. Invalid YAML or a missing accounts mapping returns a generic error. Discovery does not test logins. Pass `credentialProfile` on an agent task or set `authentication.profile` on a scenario. The explicit task choice takes priority, followed by the scenario profile and then the environment’s `credentialProfile`. Ainella receives a list of profile names and configuration flags from `credentials.yaml`. For one environment and one configured profile, it can select that profile when there is no conflicting role mapping. Use an explicit profile for multiple accounts. Browser and API tools use `{{credentials.username}}` and `{{credentials.password}}`. Ainella resolves them at execution time. Never paste these placeholders into TypeScript. In generated specs read `process.env.QA_USERNAME` and `process.env.QA_PASSWORD`, check both values exist and pass those variables to Playwright. Ainella supplies them only to the Playwright child process from the selected YAML account. Host login environment variables are ignored. Only mount test credentials in trusted environments since repository code executes in the container.
 
+### Successful authentication
+
+During planning, Ainella records the selected profile and checks for exact visible text that appeared only after sign-in. Choose a stable control available only to signed-in users. For example, a site with a visible sign-out button might use this YAML.
+
+```yaml
+authentication:
+  profile: standard_user
+  success:
+    landmark: Sign out
+```
+
+For cookie-based sessions, configure an approved GET path such as `sessionCheck: /session` on the environment in `setup_project`. Use `success: { sessionPath: /session }` in place of the landmark. The check uses the API origin, falling back to the web origin, and requires a successful response with JSON `authenticated: true`. Redirects are disabled.
+
+Re-plan existing successful login scenarios that lack a criterion. For generated specs, Ainella expands `// ainella:assert-authenticated` inside the test after login into Playwright assertions and a runtime annotation. Verification requires both the generated check and evidence that it ran. Manual runs check the live session before accepting a pass. OTP challenges and unapproved dependencies block verification. Review the reported action before starting another run.
+
 ## Activity
 
 Choose a task to review its chronological timeline, AI usage and last browser capture. Use View capture for a historical step and Return to latest to resume automatic preview updates. Artifacts lists saved files, execution results and captures. Technical logs show event records without raw model responses or credential values supplied to browser tools. The dashboard refreshes every 3.5 seconds and shows local times. Historical jobs retain only the screenshots and usage data originally recorded.

@@ -1,3 +1,4 @@
+import { AuthStop, otpMessage } from "./authentication.ts";
 import { unzipSync } from "fflate";
 import { Evidence, timedOut, visibleError } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
@@ -111,7 +112,12 @@ export async function collectFailure(
   for (const suite of report.suites) await visit(suite);
 }
 
-export function parseReport(report: JSONReport, id: string, path: string) {
+export function parseReport(
+  report: JSONReport,
+  id: string,
+  path: string,
+  auth = false,
+) {
   const pattern = new RegExp("(?:^|[^\\w-])" + id + "(?=$|[^\\w-])");
   const problems: string[] = [];
   let passed = 0;
@@ -128,12 +134,21 @@ export function parseReport(report: JSONReport, id: string, path: string) {
           test.expectedStatus === "passed" &&
           last?.status === "passed"
         ) {
+          if (
+            auth &&
+            !last.annotations?.some((a) => a.type === "ainella-authenticated")
+          )
+            problems.push(
+              "Missing executed authentication assertion for " + id,
+            );
           passed++;
           continue;
         }
         const result =
           test.results.find((r) => r.error || r.errors?.length) || last;
         const error = result?.error || result?.errors?.[0];
+        if (auth && error?.message?.split("\n")[0].includes(otpMessage))
+          throw new AuthStop(otpMessage, true);
         const where = error?.location || result?.errorLocation;
         const location = where
           ? where.file + ":" + where.line + ":" + where.column
@@ -175,6 +190,7 @@ export async function runPlaywright(
   signal: AbortSignal,
   environment: Record<string, string | undefined>,
   evidence: Evidence,
+  auth = false,
 ) {
   const output = resolve(data, randomUUID() + ".json");
   try {
@@ -188,6 +204,7 @@ export async function runPlaywright(
           "--grep",
           "(?:^|[^\\w-])" + id + "(?=$|[^\\w-])",
           "--forbid-only",
+          ...(auth ? ["--retries=0", "--max-failures=1"] : []),
           "--reporter=json",
         ],
         signal,
@@ -205,7 +222,7 @@ export async function runPlaywright(
       throw Error("Missing or unreadable Playwright JSON report");
     }
     if (commandError) await collectFailure(report, id, path, evidence);
-    const summary = parseReport(report, id, path);
+    const summary = parseReport(report, id, path, auth);
     if (commandError) throw Error("Playwright exited unsuccessfully");
     return summary;
   } finally {

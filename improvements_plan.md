@@ -107,7 +107,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 5. Require positive evidence for successful authentication
 
-- [ ] Implement and verify task 5.
+- [x] Implement and verify task 5.
 
 **Start in** `src/agent.ts`, `src/verification.ts` and `tests/workflow.test.ts`.
 

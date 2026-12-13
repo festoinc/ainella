@@ -1,3 +1,12 @@
+import {
+  assertion,
+  AuthStop,
+  criterion,
+  confirmLogin,
+  marker,
+  positiveLogin,
+  dependencyMessage,
+} from "./authentication.ts";
 import { Evidence, timedOut, visibleError, type Summary } from "./evidence.ts";
 import { recordWrite, finishWrites } from "./recovery.ts";
 import { networkPolicy } from "./network.ts";
@@ -168,6 +177,24 @@ async function runJob(
     !s
   )
     throw Error("Supply existing scenario id");
+  const auth = s && positiveLogin(s);
+  function stopped(e: AuthStop) {
+    log(id, e.message, { kind: "error", category: "authentication" });
+    return { result: e.blocked ? "blocked" : "failed", error: e.message };
+  }
+  let loginAssertion: string | undefined;
+  if (auth) {
+    try {
+      loginAssertion = assertion(criterion(s, target)!, s.surface);
+    } catch (e) {
+      if (e instanceof AuthStop) return stopped(e);
+      throw e;
+    }
+    if (!demoAccounts.selectedProfile)
+      return stopped(
+        new AuthStop("Select a configured credentials.yaml profile.", true),
+      );
+  }
   const changing = [
     "test_planning",
     "test_implementation",
@@ -209,6 +236,17 @@ async function runJob(
     )
       throw Error("Expected spec referencing scenario id");
     validateSource(read(p));
+    if (
+      loginAssertion &&
+      !read(p)
+        .replace(/^[ \t]+/gm, "")
+        .includes(loginAssertion.replace(/^[ \t]+/gm, ""))
+    )
+      throw Error(
+        "Insert " +
+          marker +
+          " on its own line after login to assert the planned criterion.",
+      );
     const pm = existsSync(file("pnpm-lock.yaml")) ? "pnpm" : "npm";
     if (!installed)
       await run(
@@ -234,7 +272,12 @@ async function runJob(
         ...secrets,
       },
       evidence,
-    );
+      !!auth,
+    ).catch((e) => {
+      if (auth && !(e instanceof AuthStop))
+        throw new AuthStop(diagnostic(String(e)));
+      throw e;
+    });
   };
   if (runLinked) {
     if (!s?.implementation?.file)
@@ -253,6 +296,7 @@ async function runJob(
     } catch (e) {
       if (signal.aborted) throw e;
       publish();
+      if (e instanceof AuthStop) return { ...meta, ...stopped(e), network };
       return {
         ...meta,
         result: "failed",
@@ -266,11 +310,33 @@ async function runJob(
     env: { PATH: env.PATH, HOME: data },
   });
   try {
-    const page = await policy.openPage(browser, (_, req) =>
-      evidence.blocked(req),
-    );
+    let blockedDependency = false;
+    const page = await policy.openPage(browser, (_, req) => {
+      blockedDependency = true;
+      evidence.blocked(req);
+    });
     evidence.observe(page);
     const api = page.request;
+    let beforeLogin: string | undefined;
+    let submitted = false;
+    let passwordEntered = false;
+    let submitControl: string | undefined;
+    const checkLogin = async (next: any) => {
+      const check = criterion(next, target);
+      if (!check) return;
+      if (
+        next.authentication.profile !== demoAccounts.selectedProfile &&
+        planning
+      )
+        throw Error("Record the selected authentication.profile");
+      await confirmLogin(
+        page,
+        check,
+        target,
+        submitted ? beforeLogin : undefined,
+        blockedDependency,
+      );
+    };
     page.setDefaultTimeout(10000);
     let observed = false,
       verified = false,
@@ -289,6 +355,7 @@ async function runJob(
       ? `Investigate the requested feature through the UI or API first. Save each requested scenario in a separate YAML file using write. ${yamlGuide} Omit implementation. An optional proposedImplementationFile is a suggestion only. After all scenarios are saved, call finish with the saved IDs in the summary. Do not claim tests ran.`
       : coding
         ? `Inspect existing fixtures/pages/tests and reuse them before coding. ${yamlGuide} Include the scenario id in the test title. Report suspected regressions without altering expectations.
+- When implementing authentication.success reuse fixtures, test and expect. Insert the exact comment // ainella:assert-authenticated on a separate line inside the test after login. Ainella expands it into the required Playwright assertions using page for UI/hybrid or request for API. Preserve these assertions.
 - Keep generated tests short and focused on scenario assertions. Do not write diagnostic files, custom network monitoring, placeholder checks or pointer files. Keep one spec path. Use the existing implementation.file or choose one path, link it in YAML and call verify. The engine completes the job on success. On failure use the supplied report, change code before retrying and never weaken assertions or skip tests.`
         : tool === "test_run"
           ? "Execute steps with tools, explain evidence per criterion and supply scores in order from 0 to 100 for evaluation. Return passed, failed, inconclusive or blocked."
@@ -299,7 +366,9 @@ Network policy: ${policy.mode}. Network summaries describe observations only. Do
 Use credentials.yaml as the sole source of demo credentials. Check demoAccounts.profiles for available profile names and configuration status.
 - For approved authentication, use demoAccounts.selectedProfile only if it is configured and matches the requested role.
 - If authentication is required and the selected profile is missing, unconfigured or unsuitable, call wait for clarification. Ask for a profile name or a configuration update.
-- ${coding ? credentialGuidance + " Reuse existing authentication helpers when available." : "Use {{credentials.username}} and {{credentials.password}} only in interactive fill or API calls."} Record only authentication.profile in scenarios.
+- ${coding ? credentialGuidance + " Reuse existing authentication helpers when available." : "Use {{credentials.username}} and {{credentials.password}} only in interactive fill or API calls."} Record authentication.profile by name only.
+- For successful login scenarios always record authentication.success as {landmark: "exact visible authenticated-only text"} observed after using the selected account and absent before it, or {sessionPath: "/approved-path"} only when configured as environment.sessionCheck (GET JSON authenticated === true). Never assume a dashboard, URL, account data, disappearing form or HTTP status proves login. Inspect the final page before saving. Negative tests must describe the rejection in their title.
+- Submit login once. Stop on product errors, OTP or unapproved dependencies. Report the needed action. Do not retry login.
 - For click and fill prefer separate role, name and exact fields, for example role "button", name "Login", exact true. For password inputs use label. Never copy snapshot syntax into CSS.
 - Never open credentials.yaml directly, search the host environment for credentials, guess logins or request raw passwords.
 
@@ -343,6 +412,23 @@ ${phaseInstructions}`;
         let out: any;
         if (["navigate", "snapshot", "click", "fill"].includes(a.op))
           limits.browser(JSON.stringify([page.url(), a]));
+        const credentialApi =
+          a.op === "api" &&
+          /\{\{(?:credentials\.password|QA_\w*PASSWORD)\}\}/.test(
+            JSON.stringify([a.headers, a.body]),
+          );
+        const credentialFill =
+          a.op === "fill" && /\{\{(?:credentials\.|QA_)/.test(a.value);
+        if (credentialFill || credentialApi) {
+          if (submitted)
+            throw new AuthStop(
+              "Login already submitted. Check the original result before retrying.",
+            );
+          beforeLogin ??=
+            page.url() === "about:blank"
+              ? ""
+              : await page.locator("body").ariaSnapshot();
+        }
         switch (a.op) {
           case "read":
             out = read(a.path);
@@ -355,12 +441,14 @@ ${phaseInstructions}`;
             const method = a.method || "GET";
             if (!policy.permits(a.url, method)) {
               evidence.request(method, a.url, 0, undefined, "policy");
+              if (credentialApi) throw new AuthStop(dependencyMessage, true);
               throw Error(
                 "Blocked by network policy. Check the environment origins and allowedMethods.",
               );
             }
             const headers = inject(a.headers || {});
             const data = inject(a.body);
+            if (credentialApi) submitted = true;
             const res = await api
               .fetch(a.url, {
                 method,
@@ -397,9 +485,25 @@ ${phaseInstructions}`;
                 throw Error("Outside approved environment");
               }
               await page.goto(a.url, { waitUntil: "domcontentloaded" });
-            } else if (a.op === "click") await locatorFor(page, a).click();
-            else if (a.op === "fill")
+            } else if (a.op === "click") {
+              const control = JSON.stringify(a);
+              if (
+                passwordEntered &&
+                submitted &&
+                (control === submitControl ||
+                  /log ?in|sign ?in|submit/i.test(control))
+              )
+                throw new AuthStop("Login already submitted.");
+              await locatorFor(page, a).click();
+              if (passwordEntered && !submitted) {
+                submitControl = control;
+                submitted = true;
+              }
+            } else if (a.op === "fill") {
               await locatorFor(page, a).fill(resolve(a.value));
+              if (credentialFill && /password/i.test(a.value))
+                passwordEntered = true;
+            }
             if (!policy.permits(page.url()))
               throw Error("Inspect an approved page first");
             out = await page.locator("body").ariaSnapshot();
@@ -451,12 +555,20 @@ ${phaseInstructions}`;
               planningPath.parse(p);
               if (!observed) throw Error("Investigate before saving YAML");
             }
+            if (loginAssertion && p.endsWith(".spec.ts")) {
+              const block = loginAssertion;
+              a.content = a.content.replace(
+                new RegExp("^([ \\t]*)" + marker + "[ \\t]*$", "m"),
+                (_: string, indent: string) => block.replace(/^/gm, indent),
+              );
+            }
             if (existsSync(file(p)) && read(p) === a.content)
               throw new LimitError(
                 "No changes to " + p + ". Stopped duplicate write.",
               );
             if (p.endsWith(".spec.ts") && s && specPath && p !== specPath)
               throw Error("Keep the existing test in " + specPath);
+
             if (p.endsWith(".ts")) validateSource(a.content);
             if (p.endsWith(".ts") && !inspected)
               throw Error("Inspect existing TypeScript first");
@@ -480,6 +592,19 @@ ${phaseInstructions}`;
             if (p.endsWith(".yaml")) {
               const next = scenario.parse(parse(a.content));
               scenarioId = next.id;
+              if (planning && positiveLogin(next)) await checkLogin(next);
+              if (
+                !planning &&
+                s &&
+                (auth || positiveLogin(next)) &&
+                (JSON.stringify(next.authentication?.success) !==
+                  JSON.stringify(s.authentication?.success) ||
+                  next.authentication?.profile !== s.authentication?.profile ||
+                  next.surface !== s.surface)
+              )
+                throw Error(
+                  "Preserve the planned authentication criterion, profile and surface.",
+                );
               if (
                 s &&
                 tool !== "test_planning" &&
@@ -598,6 +723,13 @@ ${phaseInstructions}`;
               ["passed", "failed"].includes(a.result)
                 ? score(s, a.scores)
                 : {};
+            if (
+              tool === "test_run" &&
+              auth &&
+              ("result" in evaluation ? evaluation.result : a.result) ===
+                "passed"
+            )
+              await checkLogin(s);
             if (written) await finishWrites(id, verified, signal);
             if (written && auto()) {
               log(id, "Committed changes locally", { kind: "progress" });
@@ -641,6 +773,16 @@ ${phaseInstructions}`;
         history.push(output);
         return output;
       } catch (e) {
+        if (e instanceof AuthStop) {
+          publish();
+          terminal = {
+            ...meta,
+            ...stopped(e),
+            written,
+            ...(planning && { savedIds: [...savedIds] }),
+          };
+          return "Authentication stopped";
+        }
         const browserAction = [
           "navigate",
           "click",

@@ -70,6 +70,9 @@ test("credential guard, bounded repairs, and matching JSON reports", async () =>
     result.status = "passed";
     expect(parse()).toMatch("1 passed");
     expect(() =>
+      parseReport(report, "login", "tests/auth.spec.ts", true),
+    ).toThrow("Missing executed authentication assertion");
+    expect(() =>
       parseReport(report, "login-other", "tests/auth.spec.ts"),
     ).toThrow("No passing test");
   } finally {
@@ -228,3 +231,44 @@ test("sanitizes failed Playwright attempts including trace and error-context art
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("positive login classification and approved session evidence", async () => {
+  const { positiveLogin, criterion, confirmLogin } =
+    await import("../src/authentication.ts");
+  expect(positiveLogin({ id: "login-invalid-password" })).toBe(false);
+  expect(() => criterion({ id: "login-success" }, {})).toThrow("Re-plan");
+  const check = { sessionPath: "/session" };
+  expect(() => criterion({ authentication: { success: check } }, {})).toThrow(
+    "unapproved",
+  );
+  const browser = await chromium.launch();
+  const server = (await import("node:http")).createServer((req, res) => {
+    res.end(
+      JSON.stringify({
+        authenticated: req.headers.cookie === "session=approved",
+      }),
+    );
+  });
+  try {
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const webUrl = "http://127.0.0.1:" + (server.address() as any).port;
+    const target = { webUrl, sessionCheck: "/session" };
+    const page = await browser.newPage();
+    await expect(confirmLogin(page, check, target, "", false)).rejects.toThrow(
+      "No positive evidence",
+    );
+    await page
+      .context()
+      .addCookies([{ url: webUrl, name: "session", value: "approved" }]);
+    await confirmLogin(page, check, target, "", false);
+    await expect(
+      confirmLogin(page, { landmark: "Account" }, target, "Account", false),
+    ).rejects.toThrow("absent before login");
+    await expect(
+      confirmLogin(page, { landmark: "Account" }, target, "", true),
+    ).rejects.toThrow("unapproved");
+  } finally {
+    server.close();
+    await browser.close();
+  }
+}, 30000);

@@ -29,8 +29,7 @@ const descriptions: Record<Category, string> = {
   browser: "The page raised a browser script error.",
   response: "An HTTP response was received.",
 };
-export const visibleError =
-  /\b(network error|failed to fetch|something went wrong|unable to connect|connection failed|request failed|invalid credentials|login failed|sign.in failed)\b/i;
+export { visibleError } from "./authentication.ts";
 export const timedOut = (value: unknown) =>
   /TimeoutError|timed?\s*out|ERR_TIMED_OUT/i.test(String(value));
 const safeMethod =
