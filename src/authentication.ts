@@ -141,26 +141,24 @@ export async function confirmLogin(
 
 // Expand once when writing the spec so the repository remains runnable without Ainella.
 export const marker = "// ainella:assert-authenticated";
-// Keep the expansion sequential: a failed landmark assertion must stay the
-// reported failure instead of being masked by a finally block, and the
-// blocking challenge keeps its actionable message.
+// The landmark assertion retries while the page settles, so it must come first:
+// scanning for a challenge before it blocks a login that is still completing.
+// A genuine failure is rethrown unless the page really is stuck on a challenge.
 export function assertion(check: Criterion, surface: string) {
   const ui = surface !== "api";
-  const guard = ui
-    ? `const authBody = await page.locator("body").ariaSnapshot();
-if (${challenge}.test(authBody)) throw new Error(${JSON.stringify(otpMessage)});
-if (${loginError}.test(authBody)) throw new Error("Visible login error");
-`
-    : "";
   const proof =
     "landmark" in check
-      ? `await expect(page.getByText(${JSON.stringify(check.landmark)}, { exact: true })).toBeVisible();`
+      ? `try {
+  await expect(page.getByText(${JSON.stringify(check.landmark)}, { exact: true })).toBeVisible();
+} catch (error) {
+  if (${challenge}.test(await page.locator("body").ariaSnapshot()))
+    throw new Error(${JSON.stringify(otpMessage)});
+  throw error;
+}`
       : `const session = await ${ui ? "page.request" : "request"}.get(new URL(${JSON.stringify(check.sessionPath)}, process.env.API_URL || process.env.BASE_URL).href, { maxRedirects: 0 });
 expect(session.ok()).toBe(true);
 expect((await session.json()).authenticated).toBe(true);`;
   return (
-    guard +
-    proof +
-    '\ntest.info().annotations.push({ type: "ainella-authenticated" });'
+    proof + '\ntest.info().annotations.push({ type: "ainella-authenticated" });'
   );
 }

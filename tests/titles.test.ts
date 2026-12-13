@@ -38,8 +38,12 @@ test("the authenticated expansion never masks the landmark assertion", async () 
   const ui = assertion({ landmark: "Recent Activities" }, "ui");
   expect(marker).toBe("// ainella:assert-authenticated");
   expect(ui).not.toContain("finally");
-  expect(ui).toContain('page.getByText("Recent Activities", { exact: true })');
-  expect(ui.indexOf("authBody")).toBeLessThan(ui.indexOf("Recent Activities"));
+  // The landmark assertion retries first; the challenge scan only runs on
+  // failure, so a settling page cannot block a successful login.
+  expect(ui.indexOf("Recent Activities")).toBeLessThan(ui.indexOf("ariaSnapshot"));
+  expect(ui).toContain("catch (error)");
+  expect(ui).toContain("throw error");
+  expect(ui.match(/Recent Activities/g)).toHaveLength(1);
   expect(ui.trim().endsWith('test.info().annotations.push({ type: "ainella-authenticated" });')).toBe(true);
   const api = assertion({ sessionPath: "/session" }, "api");
   expect(api).toContain("session.json()).authenticated");
