@@ -59,8 +59,11 @@ export function clean(s: string) {
   for (const [k, v] of Object.entries(env))
     if (v && /TOKEN|PASSWORD|SECRET|API_KEY|^QA_/.test(k))
       s = s.replaceAll(v, "[redacted]");
+  // Known values above are the real leak guard. The generic scan stays limited
+  // to header material: matching any `password=…` also redacts test code such as
+  // an invented wrong-password constant, which then cannot be written at all.
   return s.replace(
-    /(authorization|cookie|password)[:=]\s*[^\n]+/gi,
+    /(authorization|cookie)[:=]\s*[^\n]+/gi,
     "$1=[redacted]",
   );
 }

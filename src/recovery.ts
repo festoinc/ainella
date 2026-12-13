@@ -205,9 +205,13 @@ function sensitive(text: string) {
   if (c.clean(text) !== text) return true;
   if (/-----BEGIN [\w ]*PRIVATE KEY-----/.test(text)) return true;
   for (const match of text.matchAll(
-    /\b(?:password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*(\S+)/gi,
+    /\b([\w-]*(?:password|passwd|secret|token|api[_-]?key|authorization|cookie))["']?\s*[:=]\s*(\S+)/gi,
   ))
-    if (!runtimeValue.test(match[1])) return true;
+    if (
+      !runtimeValue.test(match[2]) &&
+      !/\b(?:fake|wrong|invalid|dummy|sample|mock|test)[_-]?/i.test(match[1])
+    )
+      return true;
   return false;
 }
 

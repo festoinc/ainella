@@ -32,6 +32,20 @@ test("generated specs stay reviewable while secret literals stay withheld", asyn
       content: source,
       omitted: false,
     });
+    const rejected = "tests/ui/rejected.spec.ts";
+    const fake = [
+      "import {test, expect} from '../fixtures/test'",
+      "const FAKE_PASSWORD = 'WrongPass!QA2024'",
+      "test('rejected-login', async ({page}) => {",
+      "  await page.getByLabel('Password').fill(FAKE_PASSWORD)",
+      "})",
+    ].join("\n");
+    recordWrite("job-spec", rejected, fake);
+    expect(review("job-spec").previews).toContainEqual({
+      path: rejected,
+      content: fake,
+      omitted: false,
+    });
     const secret = "tests/leaky.spec.ts";
     recordWrite("job-spec", secret, "const api_key = 'hidden-value'");
     expect(review("job-spec").previews).toContainEqual({

@@ -10,7 +10,14 @@ test("credential guard, bounded repairs, and matching JSON reports", async () =>
   try {
     const { AttemptLimits, validateSource, parseReport } =
       await import("../src/verification.ts");
-    const { root, profileContext } = await import("../src/core.ts");
+    const { root, profileContext, clean } = await import("../src/core.ts");
+    // An invented wrong-password constant is test code, not a leak.
+    expect(clean("const FAKE_PASSWORD = 'WrongPass!QA2024'")).toBe(
+      "const FAKE_PASSWORD = 'WrongPass!QA2024'",
+    );
+    expect(clean("authorization: Bearer abc123")).toBe(
+      "authorization=[redacted]",
+    );
     expect(() =>
       validateSource("await password.fill('{{credentials.password}}')"),
     ).toThrow("process.env.QA_PASSWORD");
