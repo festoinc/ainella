@@ -63,6 +63,7 @@ test("a fresh document allows one more sign-in attempt, a third is refused", asy
     AINELLA_ACCESS_TOKEN: "test-access",
     AINELLA_MAX_AGENT_STEPS: "30",
     AINELLA_AUTO_COMMIT: "true",
+    AINELLA_ISSUES: "off",
     CREDENTIALS_FILE: dir + "/credentials.yaml",
   }))
     vi.stubEnv(key, value);

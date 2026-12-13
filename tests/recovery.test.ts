@@ -50,6 +50,7 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
     AINELLA_ACCESS_TOKEN: "test-access",
     AINELLA_MAX_AGENT_STEPS: "3",
     AINELLA_AUTO_COMMIT: "true",
+    AINELLA_ISSUES: "off",
   }))
     vi.stubEnv(key, value);
   const { app } = await import("../src/server.ts");

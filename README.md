@@ -153,7 +153,7 @@ Re-plan existing successful login scenarios that lack a criterion. For generated
 
 A failed, blocked or inconclusive job can be packaged for the internal resolver with the MCP tool `job_diagnose` and the job id. The response is one secret-safe record: the job, the tail of its events, network summaries, pending previews, the project, the affected scenarios and credential **field names** only, plus a stable fingerprint. Identical failures share a fingerprint, which keeps filed issues deduplicated.
 
-`scripts/resolver/envelope.sh <job_id>` fetches it from a local server. `scripts/resolver/report.mjs <envelope.json>` then files the report, and exits without a ticket for project-data problems:
+Ainella files the report itself. When a job ends failed, blocked or inconclusive, the internal resolver classifies the failure, files or deduplicates the GitHub issue (or the Jira ticket), and attaches the outcome to the job as `report`. Reporting is non-blocking and never changes the job outcome. Needed configuration: `AINELLA_GITHUB_TOKEN` with repo scope, `AINELLA_ISSUE_REPO` (default `festoinc/ainella`), `AINELLA_ISSUE_LABEL` (default `auto-resolver`); Jira adds `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`. `AINELLA_ISSUES=off` disables it and `AINELLA_RESOLVER=always` asks the model to review every failure instead of only unclassified ones. The cycle architect reports through the same channel with the MCP tool `report_architecture`. The host scripts under `scripts/resolver/` remain a manual fallback:
 
 | Classified owner | Meaning | Report |
 | --- | --- | --- |

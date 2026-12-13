@@ -12,6 +12,7 @@ import { editTarget, deleteTarget, target } from "./maintenance.ts";
 import { managerInstructions, delegationDescriptions } from "./instructions.ts";
 import { listCredentials } from "./credentials.ts";
 import { diagnose } from "./diagnosis.ts";
+import { resolveFailure, reportArchitecture } from "./resolver.ts";
 import Fastify from "fastify";
 import assets from "@fastify/static";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -148,6 +149,20 @@ function enqueue(tool: string, args: any) {
       j.endedAt = new Date().toISOString();
       controllers.delete(j.id);
       save(j, signal.aborted && signal.reason?.name === "TimeoutError");
+      // A failed step is reported by Ainella itself: the resolver classifies it
+      // and files a GitHub issue or Jira ticket, deduplicated by fingerprint.
+      // A report never changes the job outcome.
+      if (
+        j.status === "failed" ||
+        ["failed", "blocked"].includes(j.output?.result)
+      )
+        // Never block the job queue on reporting: the report is attached when it
+        // arrives and the job outcome is already final.
+        void resolveFailure(j.id).then((report) => {
+          if (!report) return;
+          j.report = report;
+          save(j);
+        });
     }
   });
   return { jobId: j.id, status: "queued", shouldPoll: true, pollAfterMs: 5000 };
@@ -349,6 +364,27 @@ const schemas: Record<string, any> = {
       "Job id to package for the internal resolver. Returns a secret-safe failure envelope.",
     ),
   },
+  report_architecture: {
+    verdict: z.enum(["PASS", "FAIL"]),
+    summary: str.optional(),
+    categories: z
+      .array(str)
+      .optional()
+      .describe(
+        "Stable slugs such as duplication, missing-shared-helper, no-page-object, wrong-location, naming, determinism, evidence, dead-env-coupling, hardcoded-literal.",
+      ),
+    findings: z
+      .array(
+        z.object({
+          category: str.optional(),
+          location: str.optional(),
+          detail: str.optional(),
+          recommendation: str.optional(),
+        }),
+      )
+      .optional(),
+    reviewPath: str.optional(),
+  },
   repository_commit: {},
   repository_push: {
     confirm: str
@@ -376,6 +412,8 @@ async function invoke(name: string, a: any) {
       return jobs().map(jobStatus);
     case "job_diagnose":
       return diagnose(a.id);
+    case "report_architecture":
+      return reportArchitecture(a);
     case "job_cancel":
       controllers.get(a.id)?.abort();
       return { requested: controllers.has(a.id) };
@@ -575,6 +613,8 @@ app.post("/mcp", async (req, res) => {
             ? "Poll only while shouldPoll is true. On waiting_for_input STOP POLLING immediately, ask the user the question and use job_resume after they reply."
             : name === "job_resume"
               ? "Resume a paused job with the user’s answer. Track only the new jobId."
+              : name === "report_architecture"
+                ? "File or deduplicate the cycle architectural review as a GitHub issue in the Ainella repository. A PASS files nothing."
               : name === "job_diagnose"
                 ? "Package a failed, blocked or inconclusive job for the internal resolver: job record, event tail, network summaries, pending previews, project and credential field names, plus a fingerprint for issue dedupe. No secret values."
               : name === "credentials_list"
