@@ -112,11 +112,22 @@ function enqueue(tool: string, args: any) {
       if (!tool.startsWith("repository_"))
         put("objective", args.objective || tool);
       j.output = await perform(tool, args, j, signal);
-      j.status = j.output?.question ? "waiting_for_input" : "completed";
+      // A failed plan or implementation is a failed job even when it never wrote
+      // a file, so nothing is pending to review. test_run keeps its result: a
+      // failing test is the product outcome, not a failed job.
+      const failedChange =
+        ["test_planning", "test_implementation", "test_fix_update"].includes(
+          tool,
+        ) && j.output?.result === "failed";
+      j.status = j.output?.question
+        ? "waiting_for_input"
+        : failedChange
+          ? "failed"
+          : "completed";
       if (
         j.output?.error &&
         ["blocked", "failed"].includes(j.output.result) &&
-        pending()?.id === j.id
+        (failedChange || pending()?.id === j.id)
       ) {
         j.status = "failed";
         j.error = j.output.error;

@@ -403,7 +403,14 @@ async function runJob(
     let passwordEntered = false;
     let otpFilled = false;
     let otpSubmitted = false;
+    let loginAttempts = 0;
     let submitControl: string | undefined;
+    // A positive-login job gets one attempt. Exploratory, planning and negative
+    // jobs may need a second sign-in on a fresh document (for example to observe
+    // a rejection after the successful flow), but never a retry loop.
+    const repeatableLogin = !auth;
+    const attemptMessage =
+      "Login was already attempted twice in this job. Report the observed outcome instead of retrying.";
     const checkLogin = async (next: any) => {
       const check = criterion(next, target);
       if (!check) return;
@@ -589,8 +596,18 @@ ${phaseInstructions}`;
                 throw new ActionError("NETWORK_POLICY_BLOCKED");
               }
               await page.goto(a.url, { waitUntil: "domcontentloaded" });
+              if (repeatableLogin && loginAttempts) {
+                submitted = false;
+                passwordEntered = false;
+                otpFilled = false;
+                otpSubmitted = false;
+                submitControl = undefined;
+              }
             } else if (a.op === "click") {
               const control = JSON.stringify(a);
+              const loginSubmit = passwordEntered && !submitted;
+              if (loginSubmit && loginAttempts >= 2)
+                throw new AuthStop(attemptMessage);
               if (
                 submitted &&
                 challenge.test(await page.locator("body").ariaSnapshot())
@@ -607,7 +624,8 @@ ${phaseInstructions}`;
               )
                 throw new AuthStop("Login already submitted.");
               await locatorFor(page, a).click();
-              if (passwordEntered && !submitted) {
+              if (loginSubmit) {
+                loginAttempts++;
                 submitControl = control;
                 submitted = true;
               }
