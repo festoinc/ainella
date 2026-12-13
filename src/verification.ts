@@ -243,9 +243,9 @@ export async function runPlaywright(
 }
 
 export const credentialGuidance =
-  "Use {{credentials.username}} and {{credentials.password}} only in interactive fill or API calls. Generated TypeScript must never type literal placeholders. The runner injects the selected credentials.yaml profile as process.env.QA_USERNAME and process.env.QA_PASSWORD for the Playwright child process only. Read these values at runtime, check both exist before use, then pass the variables to fill(). Never print them or add credentials to .env.";
+  "Use {{credentials.username}} and {{credentials.password}} only in interactive fill or API calls. Generated TypeScript must never type literal placeholders. The runner injects the selected credentials.yaml profile as process.env.QA_USERNAME and process.env.QA_PASSWORD for the Playwright child process only. Read these values at runtime, check both exist before use, then pass the variables to fill(). For an observed static OTP step, check process.env.QA_OTP exists, fill it once on the observed verification screen and click Verify once only if needed. Never resend or retry. Wait for positive authentication evidence. Never print credentials or add them to .env.";
 export function validateSource(source: string) {
-  if (/\{\{\s*(credentials\.(?:username|password)|QA_\w+)\s*\}\}/i.test(source))
+  if (/\{\{\s*(credentials\.(?:username|password|OTP)|QA_\w+)\s*\}\}/i.test(source))
     throw Error(credentialGuidance);
 }
 

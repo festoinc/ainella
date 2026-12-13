@@ -45,6 +45,16 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         return res.end("Invalid credentials");
       return res.end("<html><body>" + afterLogin + "</body></html>");
     }
+    if (req.url === "/verify") {
+      let body = "";
+      for await (const part of req) body += part;
+      res.setHeader("Content-Type", "text/html");
+      return res.end(
+        new URLSearchParams(body).get("code") === "734291"
+          ? "<button>Sign out</button>"
+          : "Invalid verification code",
+      );
+    }
     if (req.url === "/profile") {
       authenticated =
         req.headers["x-user"] === "fake-account" &&
@@ -390,7 +400,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     vi.stubEnv("CREDENTIALS_FILE", dir + "/credentials.yaml");
     writeFileSync(
       dir + "/credentials.yaml",
-      "accounts:\n  sample: {username: fake-account, password: fake-secret}\n  incomplete: {}",
+      "accounts:\n  sample: {username: fake-account, password: fake-secret, OTP: 734291}\n  incomplete: {}",
     );
     queue.push(
       { op: "read", path: "package.json" },
@@ -426,8 +436,16 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     expect(context.demoAccounts).toEqual({
       selectedProfile: "sample",
       profiles: [
-        { name: "sample", configured: true },
-        { name: "incomplete", configured: false },
+        {
+          name: "sample",
+          configured: true,
+          fields: [
+            { name: "username", configured: true, supported: true },
+            { name: "password", configured: true, supported: true },
+            { name: "OTP", configured: true, supported: true },
+          ],
+        },
+        { name: "incomplete", configured: false, fields: [] },
       ],
     });
     expect(context).not.toHaveProperty("secretNames");
@@ -437,9 +455,21 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     );
     expect(system).toContain("Use credentials.yaml as the sole source");
     expect(system).toContain("demoAccounts.profiles");
+    expect(system).toContain("inspect every profile and field name");
+    expect(system).toContain("missing field and blocked task");
+    await expect(
+      agent(
+        {
+          id: "missing-fields",
+          tool: "test_planning",
+          args: { credentialProfile: "incomplete" },
+        },
+        AbortSignal.timeout(5000),
+      ),
+    ).rejects.toThrow(/incomplete.*username, password/);
     expect(system).not.toMatch(/Ainella has already read|You are the manager/);
     expect(JSON.stringify(prompts.at(-1))).not.toMatch(
-      /fake-secret|fake-account|host-only-secret/,
+      /fake-secret|fake-account|host-only-secret|734291/,
     );
     expect(prompts.at(-1).tools.map((t: any) => t.function.name)).not.toContain(
       "write",
@@ -509,8 +539,32 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       expect(run.result, JSON.stringify(run)).toBe(result);
       expect(submissions).toBe(idx + 2);
     }
+    vi.stubEnv("AINELLA_MAX_AGENT_STEPS", "9");
+    afterLogin =
+      '<form method="post" action="/verify">Check your email<label>Code<input name="code"></label><button>Verify</button></form>';
+    queue.push(
+      ...loginActions,
+      { op: "fill", label: "Code", value: "{{credentials.OTP}}" },
+      { op: "click", role: "button", name: "Verify" },
+      {
+        op: "finish",
+        summary: "verified",
+        result: "passed",
+        evidence: [
+          { step: 1, quote: "Login" },
+          { step: 2, quote: "Sign out" },
+        ],
+      },
+    );
+    const verified = await agent(
+      { id: "static-otp", tool: "test_run", args: { id: login.id } },
+      AbortSignal.timeout(30000),
+    );
+    expect(verified.result, JSON.stringify(verified)).toBe("passed");
+    expect(
+      JSON.stringify([prompts, c.activity("static-otp"), verified]),
+    ).not.toContain("734291");
     if (process.env.TEST_INSTALL) {
-      afterLogin = "<button>Sign out</button>";
       const path = "tests/ui/login-success.spec.ts";
       queue.push(
         { op: "read", path: "fixtures/test.ts" },
@@ -527,6 +581,9 @@ test('login-success',async({page})=>{
   await page.getByLabel('User').fill(process.env.QA_USERNAME);
   await page.getByLabel('Password').fill(process.env.QA_PASSWORD);
   await page.getByRole('button',{name:'Login'}).click();
+  if(!process.env.QA_OTP)throw Error('Missing OTP');
+  await page.getByLabel('Code').fill(process.env.QA_OTP);
+  await page.getByRole('button',{name:'Verify'}).click();
   await test.step('2. Sign out is visible',async()=>{
     // ainella:assert-authenticated
   });
@@ -552,13 +609,14 @@ test('login-success',async({page})=>{
         AbortSignal.timeout(60000),
       );
       expect(implemented.result, JSON.stringify(implemented)).toBe("passed");
-      afterLogin = "Enter verification code";
+      afterLogin =
+        "Check your email <label>Code<input></label><button>Verify</button> Resend";
       const otp = await agent(
         { id: "otp-login", tool: "test_run", args: { id: login.id } },
         AbortSignal.timeout(60000),
       );
       expect(otp.result, JSON.stringify(otp)).toBe("blocked");
-      expect(submissions).toBe(9);
+      expect(submissions).toBe(10);
     }
     queue.push(
       { op: "write", path: "unauthorized.ts", content: "must not run" },

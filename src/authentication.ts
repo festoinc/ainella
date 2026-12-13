@@ -48,11 +48,11 @@ export class AuthStop extends Error {
   }
 }
 export const otpMessage =
-  "Authentication requires a one-time code. Provide an approved test session or a profile without OTP.";
+  "Verification is incomplete. Check the selected profile’s static OTP in credentials.yaml or provide an approved test session. Do not retry the code.";
 export const dependencyMessage =
   "Authentication dependency is unapproved. Review the environment and approve the required dependency.";
-const challenge =
-  /\b(otp|one[- ]time (?:password|code|passcode)|verification code|enter (?:the |your )?(?:security|authentication) code|two[- ]factor authentication)\b/i;
+export const challenge =
+  /\b(otp|check your email[\s\S]{0,500}\b(?:verify|resend)|one[- ]time (?:password|code|passcode)|verification code|enter (?:the |your )?(?:security|authentication) code|two[- ]factor authentication)\b/i;
 const loginError = new RegExp(
   visibleError.source +
     "|\\b(?:invalid (?:login|password|username)|incorrect (?:password|username)|access denied|unauthorized|internal server error|page not found|authentication failed|login error|bad credentials)\\b",

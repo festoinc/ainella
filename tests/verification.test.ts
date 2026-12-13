@@ -17,6 +17,9 @@ test("credential guard, bounded repairs, and matching JSON reports", async () =>
     expect(() =>
       validateSource("await password.fill(process.env.QA_PASSWORD!)"),
     ).not.toThrow();
+    expect(() =>
+      validateSource("await code.fill('{{credentials.OTP}}')"),
+    ).toThrow("QA_OTP");
     const limits = new AttemptLimits();
     limits.verify("1");
     expect(() => limits.verify("1")).toThrow("already ran");

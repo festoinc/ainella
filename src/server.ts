@@ -539,7 +539,7 @@ app.post("/mcp", async (req, res) => {
             : name === "job_resume"
               ? "Resume a paused job with the user’s answer. Track only the new jobId."
               : name === "credentials_list"
-                ? "List all demo profile names from credentials.yaml and configuration status. No secrets or arguments required."
+                ? "List all demo profile and field names, configuration status and field support from credentials.yaml. No secrets or arguments required."
                 : (delegationDescriptions[name] ??
                     name.replaceAll("_", " ") + ".") +
                   " Poll job_status only while shouldPoll is true. Never send secrets.",
