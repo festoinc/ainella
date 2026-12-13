@@ -1,3 +1,4 @@
+import { jobProgress } from "./progress.ts";
 import {
   pending,
   review,
@@ -67,7 +68,7 @@ function jobStatus(j: any) {
     ...j,
   };
 }
-const save = (j: any) => {
+const save = (j: any, timeout = false) => {
   put(
     "job:" + j.id,
     JSON.parse(
@@ -75,6 +76,7 @@ const save = (j: any) => {
     ),
   );
   log(j.id, j.status, { kind: "status" });
+  jobProgress(j, timeout);
 };
 for (const j of jobs())
   if (["queued", "running"].includes(j.status))
@@ -126,7 +128,7 @@ function enqueue(tool: string, args: any) {
         j.changes = { ...get("writes:" + j.id), pendingPaths: [] };
       j.endedAt = new Date().toISOString();
       controllers.delete(j.id);
-      save(j);
+      save(j, signal.aborted && signal.reason?.name === "TimeoutError");
     }
   });
   return { jobId: j.id, status: "queued", shouldPoll: true, pollAfterMs: 5000 };

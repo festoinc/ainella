@@ -138,6 +138,18 @@ For cookie-based sessions, configure an approved GET path such as `sessionCheck:
 
 Re-plan existing successful login scenarios that lack a criterion. For generated specs, Ainella expands `// ainella:assert-authenticated` inside the test after login into Playwright assertions and a runtime annotation. Verification requires both the generated check and evidence that it ran. Manual runs check the live session before accepting a pass. OTP challenges and unapproved dependencies block verification. Review the reported action before starting another run.
 
+## Docker job logs
+
+Follow the running container with `docker logs -f ainella-test` or use `docker compose logs -f ainella`. Each job record is one JSON line. Filter by the `jobId` returned by MCP.
+
+```sh
+docker logs -f ainella-test | jq -R 'fromjson? | select(.jobId == "YOUR_JOB_ID")'
+```
+
+Status records follow MCP, including `waiting_for_input` and `cancelled`. A completed job can still have a failed test result. The `time` field uses UTC and `durationMs` measures elapsed time since execution started, or since enqueue for a job that never started. Phase changes, numbered verification attempts, retries and error categories appear between status records.
+
+Set `AINELLA_LOG_VERBOSE=true` to include individual operation names within phases. Both modes exclude prompts, source, paths, URLs, screenshots and raw errors. Use Activity for the detailed timeline. To smoke-test a locally built image, run `node tests/docker-logs.mjs IMAGE_TAG`. It creates and removes an isolated container using dummy settings and a mock provider.
+
 ## Activity
 
 Choose a task to review its chronological timeline, AI usage and last browser capture. Use View capture for a historical step and Return to latest to resume automatic preview updates. Artifacts lists saved files, execution results and captures. Technical logs show event records without raw model responses or credential values supplied to browser tools. The dashboard refreshes every 3.5 seconds and shows local times. Historical jobs retain only the screenshots and usage data originally recorded.

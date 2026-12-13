@@ -1,3 +1,4 @@
+import { verificationProgress } from "./progress.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   expectationGuide,
@@ -262,6 +263,7 @@ async function runJob(
     return report;
   }
   let installed = !!job.prepared;
+  let attempt = 0;
   const verify = async (p: string) => {
     policy.requireRunner();
     if (!p)
@@ -287,6 +289,7 @@ async function runJob(
           marker +
           " on its own line after login to assert the planned criterion.",
       );
+    verificationProgress(id, ++attempt);
     const pm = existsSync(file("pnpm-lock.yaml")) ? "pnpm" : "npm";
     if (!installed)
       await run(

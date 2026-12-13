@@ -145,7 +145,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 8. Make job progress visible in Docker logs
 
-- [ ] Implement and verify task 8.
+- [x] Implement and verify task 8.
 
 **Start in** `src/core.ts` under `log`, `src/server.ts` and `src/agent.ts`.
 

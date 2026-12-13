@@ -1,3 +1,4 @@
+import { activityProgress } from "./progress.ts";
 import { authentication } from "./authentication.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Project } from "ts-morph";
@@ -80,6 +81,7 @@ export function log(
     clean(message).slice(0, 2000),
     JSON.stringify(detail, (_, v) => (typeof v === "string" ? clean(v) : v)),
   );
+  activityProgress(id, detail);
 }
 export function activity(id: string) {
   return db
