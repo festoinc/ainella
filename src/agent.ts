@@ -7,6 +7,8 @@ import {
   expandChecks,
   validateChecks,
   validateTitles,
+  specLocation,
+  unusedSignInHelper,
   locate,
   type Step,
 } from "./expectations.ts";
@@ -54,7 +56,7 @@ import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { chromium } from "playwright";
 import { parse } from "yaml";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
   env,
@@ -191,6 +193,23 @@ export async function agent(job: any, signal: AbortSignal) {
     }
   });
 }
+// Files that already encapsulate the profile sign-in flow.
+function signInHelpers() {
+  const found: { path: string; code: string }[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 3 || !existsSync(file(dir))) return;
+    for (const entry of readdirSync(file(dir), { withFileTypes: true })) {
+      const path = dir + "/" + entry.name;
+      if (entry.isDirectory()) walk(path, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith(".ts"))
+        try {
+          found.push({ path, code: read(path) });
+        } catch {}
+    }
+  };
+  for (const dir of ["fixtures", "pages"]) walk(dir, 0);
+  return found;
+}
 async function runJob(
   job: any,
   signal: AbortSignal,
@@ -309,6 +328,21 @@ async function runJob(
     validateSource(read(p));
     validateChecks(read(p), s.id, s.steps);
     validateTitles(read(p), s.id, s.steps);
+    if (!specLocation(p))
+      throw Error(
+        "Place Playwright specs under tests/ui or tests/api as the repository README states; move " +
+          p +
+          " and update implementation.file.",
+      );
+    const unused = unusedSignInHelper(signInHelpers(), p, read(p));
+    if (unused)
+      throw Error(
+        "Reuse the sign-in helper " +
+          unused +
+          " instead of repeating the credential flow; import it and call it from " +
+          p +
+          ".",
+      );
     if (
       loginAssertion &&
       !read(p)
@@ -467,7 +501,7 @@ async function runJob(
 - ${expectationGuide}
 - When implementing authentication.success reuse fixtures, test and expect. Inside the step whose expectation is the authenticated landmark, put the exact comment // ainella:assert-authenticated on its own line instead of writing that landmark assertion yourself; Ainella expands it into the required assertion plus its guard using page for UI/hybrid or request for API. Preserve the expansion and never assert the same landmark twice.
 - Write for reuse: when more than one spec signs in, extract the flow into one helper under fixtures/ or pages/ and call it from each spec. Never assert a transient or loading state; wait for the stable outcome instead. For data lists assert that rows and stable structure are present and match a row by content, never by position or volatile values. Read only the environment values the scenario actually uses. Attach evidence with test.info().attach or test.info().outputPath, never a fixed path, and assert only content the attached evidence shows.
-- Keep generated tests short and focused on scenario assertions. Do not write diagnostic files, custom network monitoring, placeholder checks or pointer files. Keep one spec path. Use the existing implementation.file or choose one path, link it in YAML and call verify. The engine completes the job on success. On failure use the supplied report, change code before retrying and never weaken assertions or skip tests.`
+- Keep generated tests short and focused on scenario assertions. Do not write diagnostic files, custom network monitoring, placeholder checks or pointer files. Keep one spec path under tests/ui or tests/api as the repository README states. Use the existing implementation.file or choose one path, link it in YAML and call verify. If the repository already has a sign-in helper under fixtures/ or pages/, import and call it instead of repeating the credential flow; when you create one, every other sign-in spec must import it. Do not hardcode conflicting timeouts: rely on the shared configuration. The engine completes the job on success. On failure use the supplied report, change code before retrying and never weaken assertions or skip tests.`
         : tool === "test_run"
           ? "Execute steps with tools. For each expected result include evidence in finish as {step: one-based step index, quote: exact supporting excerpt from an observation}. If unverified return inconclusive. Explain evidence per criterion and supply scores in order from 0 to 100 for evaluation. Return passed, failed, inconclusive or blocked."
           : "Identify coverage gaps.";

@@ -160,6 +160,30 @@ export function validateTitles(source: string, id: string, steps: Step[]) {
     );
 }
 
+// The repository README places Playwright specs under tests/ui or tests/api.
+export function specLocation(path: string) {
+  return /^tests\/(?:ui|api)\//.test(path);
+}
+
+// A sign-in helper that reads the profile password already exists: a spec that
+// repeats the flow instead of importing it is duplication the reviewer rejects.
+export function unusedSignInHelper(
+  helpers: { path: string; code: string }[],
+  specPath: string,
+  content: string,
+) {
+  if (!/process\.env\.QA_PASSWORD/.test(content)) return null;
+  const helper = helpers.find(
+    (h) => h.path !== specPath && /process\.env\.QA_PASSWORD/.test(h.code),
+  );
+  if (!helper) return null;
+  const specifier = helper.path
+    .replace(/^.*?(?=fixtures\/|pages\/)/, "")
+    .replace(/\.ts$/, "");
+  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped + "['\"]").test(content) ? null : helper.path;
+}
+
 export function uncovered(
   steps: Step[],
   annotations: { type: string; description?: string }[],

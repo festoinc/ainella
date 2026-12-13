@@ -81,3 +81,41 @@ test("only the form alert marks a verification code as rejected", async () => {
     ),
   ).toContain("Invalid verification code");
 });
+
+test("a sign-in helper must be reused and specs live under tests/ui or tests/api", async () => {
+  const { unusedSignInHelper, specLocation } = await import(
+    "../src/expectations.ts"
+  );
+  const helpers = [
+    { path: "fixtures/test.ts", code: "export {test, expect} from '@playwright/test'" },
+    {
+      path: "fixtures/signIn.ts",
+      code: "export const password = process.env.QA_PASSWORD",
+    },
+  ];
+  expect(
+    unusedSignInHelper(
+      helpers,
+      "tests/ui/login.spec.ts",
+      "const password = process.env.QA_PASSWORD",
+    ),
+  ).toBe("fixtures/signIn.ts");
+  expect(
+    unusedSignInHelper(
+      helpers,
+      "tests/ui/login.spec.ts",
+      "import {signIn} from '../../fixtures/signIn'\nawait signIn(page, process.env.QA_PASSWORD)",
+    ),
+  ).toBeNull();
+  expect(
+    unusedSignInHelper(
+      helpers,
+      "tests/ui/rejected.spec.ts",
+      "await page.getByLabel('Password').fill('NotARealPassword-123!')",
+    ),
+  ).toBeNull();
+  expect(specLocation("tests/ui/login.spec.ts")).toBe(true);
+  expect(specLocation("tests/api/login.spec.ts")).toBe(true);
+  expect(specLocation("tests/auth/login.spec.ts")).toBe(false);
+  expect(specLocation("login.spec.ts")).toBe(false);
+});
