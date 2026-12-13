@@ -52,6 +52,15 @@ The connecting assistant manages the request. Ainella performs discovery, planni
 
 Call `job_status` with the returned jobId as id. Poll only while `shouldPoll` is true and respect `pollAfterMs`. On `waiting_for_input`, stop polling, show the top-level `question`, then send the answer to `job_resume` and follow only its new jobId. The original job records `resumedJobId`. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
+### Reviewing repository changes
+
+Call `repository_diff` with no arguments for a read-only review. It leaves the working tree and Git index untouched, including files staged independently of Ainella.
+
+- `entries` contains repository-relative paths and two-character Git status codes. `untracked` lists new files Git has not ignored.
+- `working` compares tracked files with HEAD. Before the first commit it shows staged additions. `staged` shows the index diff. `commits` shows local history not on remote branches.
+- `previews` includes changed managed files and new scenarios, even when they are outside the current job. Each eligible text file is limited to 64,000 bytes. Previews and each patch section have separate 256,000-byte budgets. Check each preview’s `omitted` and `reason` and the top-level `omitted` flags for incomplete patches. Restricted files, symlinks, binary data and suspected secrets are excluded from displayed content.
+- `commitPaths` lists changed paths selected for Ainella’s next local commit. Reviewing an unrelated file does not add it to that selection.
+
 ### Recovering partial work
 
 When a failed, cancelled or interrupted QA job reports `requiresReview: true`, stop polling. Follow `nextCall` to run `repository_diff` with that job's `id`. Review the saved IDs, verification state, pending paths and previews. Ask the developer which returned action to take. Pass the selected action's exact arguments to `job_recover`.

@@ -536,7 +536,15 @@ app.post("/mcp", async (req, res) => {
                   " Poll job_status only while shouldPoll is true. Never send secrets.",
         ...(name === "test_delete"
           ? { annotations: { destructiveHint: true, readOnlyHint: false } }
-          : {}),
+          : name === "repository_diff"
+            ? {
+                annotations: {
+                  readOnlyHint: true,
+                  destructiveHint: false,
+                  openWorldHint: false,
+                },
+              }
+            : {}),
         inputSchema,
       },
       async (a: any) => {

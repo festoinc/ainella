@@ -12,7 +12,7 @@ Example for a planning request: call test_planning with {"objective":"Investigat
 
 export const delegationDescriptions: Record<string, string> = {
   repository_diff:
-    "Review changes including untracked managed files. Supply the failed or cancelled job id to obtain exact recovery actions.",
+    "Read-only review of working, staged and local commit changes. Check untracked, previews and omitted flags. Only commitPaths are selected for the next local commit. Supply the failed or cancelled job id to obtain exact recovery actions.",
   job_recover:
     "After user approval use an exact action returned by repository_diff. Resume on the same branch or commit only reviewed scenario YAML locally.",
   test_edit:

@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
-async function load(
+function load(
   path = process.env.CREDENTIALS_FILE || "/run/secrets/credentials.yaml",
 ) {
   try {
-    const source = await readFile(path, "utf8");
+    const source = readFileSync(path, "utf8");
     const doc = parse(source, {
       mapAsMap: true,
       maxAliasCount: 0,
@@ -40,7 +40,7 @@ async function load(
 
 export async function listCredentials(path?: string) {
   return {
-    profiles: (await load(path)).profiles.map(({ name, configured }) => ({
+    profiles: load(path).profiles.map(({ name, configured }) => ({
       name,
       configured,
     })),
@@ -49,7 +49,7 @@ export async function listCredentials(path?: string) {
 export async function profileSecrets(
   name: string,
 ): Promise<Record<string, string>> {
-  const account = (await load()).profiles.find((p) => p.name === name);
+  const account = load().profiles.find((p) => p.name === name);
   if (!account?.configured)
     throw Error(
       "Credential profile unavailable. Check credentials.yaml and select a configured profile with credentials_list.",
@@ -61,4 +61,11 @@ export async function profileSecrets(
     [prefix + "_USERNAME"]: account.username,
     [prefix + "_PASSWORD"]: account.password,
   };
+}
+
+// Review runs outside an agent job and must protect every mounted account.
+export function reviewSecrets(): string[] {
+  return load()
+    .profiles.flatMap((p) => [p.username, p.password])
+    .filter((v): v is string => typeof v === "string" && v.length > 0);
 }

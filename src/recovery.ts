@@ -1,3 +1,4 @@
+import { reviewSecrets } from "./credentials.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -154,64 +155,167 @@ function scenarioOnly(p: Pending) {
     return s.id === x.scenarioId && !s.implementation;
   });
 }
-function preview(path: string) {
+const maxFile = 64000;
+const maxReview = 256000;
+const managedText =
+  /^(?:\.ainella\/.+\.(?:ya?ml|md)|(?:tests|pages|fixtures|helpers)\/.+\.ts|playwright\.config\.ts|package(?:-lock)?\.json|tsconfig\.json|\.gitignore)$/i;
+function eligible(path: string) {
   try {
-    const f = c.file(path);
-    const stat = lstatSync(f);
-    if (
-      !stat.isFile() ||
-      stat.size > 64000 ||
-      !/\.(yaml|yml|md|ts|json)$/.test(path)
-    )
-      return { path, omitted: true };
-    const text = c.read(path);
-    if (text.includes("\0") || c.clean(text) !== text)
-      return { path, omitted: true };
-    return { path, content: text, omitted: false };
+    c.file(path);
+    return (
+      /(?:\.(?:ya?ml|md|ts|json)|^\.gitignore)$/i.test(path) &&
+      !/(?:^|\/)(?:secrets?|tokens?|credentials?)[.\/]/i.test(path)
+    );
   } catch {
-    return { path, omitted: true };
+    return false;
   }
 }
+function sensitive(text: string) {
+  return (
+    c.clean(text) !== text ||
+    /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:password|passwd|secret|token|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*\S/i.test(
+      text,
+    )
+  );
+}
+
+function preview(path: string, remaining: number) {
+  const omit = (reason: string) => ({ path, omitted: true, reason });
+  try {
+    if (!eligible(path)) return omit("restricted or unsupported path");
+    const f = c.file(path);
+    if (!existsSync(f)) return omit("deleted");
+    const stat = lstatSync(f);
+    if (!stat.isFile()) return omit("not a regular file");
+    if (stat.size > maxFile) return omit("file too large");
+    if (stat.size > remaining) return omit("preview limit reached");
+    const content = c.read(path);
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(content))
+      return omit("binary or invalid text");
+    if (sensitive(content)) return omit("potential secret");
+    return { path, content, omitted: false };
+  } catch {
+    return omit("unavailable");
+  }
+}
+
+// Inspect both sides of each patch. Deleted lines and older commits can
+// contain credentials even when the file on disk is safe to preview.
+function patches(args: string[]) {
+  const result = spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd: c.root,
+    env: { PATH: c.env.PATH, HOME: c.data, GIT_OPTIONAL_LOCKS: "0" },
+    encoding: "utf8",
+    maxBuffer: maxReview * 4,
+  });
+  if (result.error || result.status !== 0) return { text: "", omitted: true };
+  let text = "",
+    omitted = false,
+    remaining = maxReview;
+  for (const block of result.stdout.split(
+    /(?=^diff --git |^commit [a-f0-9]{40,64}$)/m,
+  )) {
+    if (!block) continue;
+    const path = block.match(/^diff --git a\/(.+) b\/\1$/m)?.[1];
+    const size = Buffer.byteLength(block);
+    if (
+      (block.startsWith("diff --git ") && (!path || !eligible(path))) ||
+      /^(?:Binary files |GIT binary patch|(?:new file|deleted file|old|new) mode (?:120000|160000)|index .* (?:120000|160000)$)/m.test(
+        block,
+      ) ||
+      size > maxFile ||
+      size > remaining ||
+      sensitive(block)
+    ) {
+      omitted = true;
+      continue;
+    }
+    remaining -= size;
+    text += block;
+  }
+  return { text, omitted };
+}
+
 export function review(id?: string) {
+  const secrets = Object.fromEntries(reviewSecrets().map((v, i) => [i, v]));
+  return c.profileContext.run(
+    { ...c.profileContext.getStore(), ...secrets },
+    () => reviewChanges(id),
+  );
+}
+
+function reviewChanges(id?: string) {
   const p = pending();
   if (id && p?.id !== id) throw Error("No pending changes for this job");
   const entries = id && p ? check(p) : dirty();
   const managed: string[] = p?.changes.map((x) => x.path) ?? c.get("files", []);
   const untracked = entries.filter((e) => e.state === "??").map((e) => e.path);
-  const paths = managed.filter((path) => entries.some((e) => e.path === path));
-  const previews = paths.map(preview);
   const head = raw("rev-parse", "--revs-only", "HEAD").trim();
-  const tracked = entries
-    .filter((e) => e.state !== "??")
-    .map((e) => e.path)
-    .filter((path) => {
-      try {
-        const f = c.file(path);
-        return !existsSync(f) || !preview(path).omitted;
-      } catch {
-        return false;
-      }
-    });
+  const changed = new Set(
+    head
+      ? raw(
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "--name-only",
+          "-z",
+          "HEAD",
+          "--",
+        ).split("\0")
+      : entries.map((e) => e.path),
+  );
+  for (const path of untracked) changed.add(path);
+  const commitPaths = managed.filter((path) => changed.has(path));
+  const candidates = new Set(commitPaths);
+  for (const { path } of entries)
+    if (managedText.test(path)) candidates.add(path);
+  let remaining = maxReview;
+  const previews = Array.from(candidates, (path) => {
+    const item = preview(path, remaining);
+    if ("content" in item) remaining -= Buffer.byteLength(item.content);
+    return item;
+  });
+  const flags = [
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+  ];
+  const working = patches([
+    "diff",
+    ...flags,
+    ...(head ? ["HEAD"] : ["--cached"]),
+    "--",
+  ]);
+  const staged = patches(["diff", ...flags, "--cached", "--"]);
+  const commits = head
+    ? patches([
+        "log",
+        ...flags,
+        "--format=commit %H%n    %s",
+        "-p",
+        "HEAD",
+        "--not",
+        "--remotes",
+        "--",
+      ])
+    : { text: "", omitted: false };
   const diff = {
-    working: tracked.length
-      ? c.clean(
-          raw(
-            "--literal-pathspecs",
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            ...(head ? ["HEAD"] : ["--cached"]),
-            "--",
-            ...tracked,
-          ),
-        )
-      : "",
-    commits: head
-      ? c.clean(raw("log", "--no-ext-diff", "-p", "HEAD", "--not", "--remotes"))
-      : "",
+    working: working.text,
+    commits: commits.text,
+    staged: staged.text,
+    omitted: {
+      working: working.omitted,
+      commits: commits.omitted,
+      staged: staged.omitted,
+    },
     untracked,
     previews,
-    commitPaths: paths,
+    commitPaths,
+    entries,
   };
   if (!id || !p) return diff;
   const token = digest(
@@ -247,7 +351,8 @@ export function review(id?: string) {
     decision: "Review these changes before choosing an action.",
     actions: [
       call("resume"),
-      ...(scenarioOnly(p) && previews.every((x) => !x.omitted)
+      ...(scenarioOnly(p) &&
+      previews.every((x) => !commitPaths.includes(x.path) || !x.omitted)
         ? [call("commit")]
         : []),
     ],

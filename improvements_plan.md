@@ -131,7 +131,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 7. Include new files in MCP repository review
 
-- [ ] Implement and verify task 7.
+- [x] Implement and verify task 7.
 
 **Start in** `src/server.ts` under `repository_diff`, `src/core.ts` and `tests/local.test.ts`.
 

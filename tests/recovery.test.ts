@@ -148,6 +148,17 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
       } else {
         c.write(".ainella/notes.md", "staged independently");
         await c.git("add", "--", ".ainella/notes.md");
+        const extra = ".ainella/scenarios/unrelated scenario.yaml";
+        c.write(extra, save("unrelated").content);
+        const general = await call("repository_diff");
+        expect(general.commitPaths).toEqual(ids.map((x) => save(x).path));
+        expect(general.staged).toContain("staged independently");
+        expect(general.untracked).toContain(extra);
+        expect(general.previews).toContainEqual({
+          path: extra,
+          content: save("unrelated").content,
+          omitted: false,
+        });
         const reviewed = (await call(tool, args)).actions.find(
           (x: any) => x.arguments.action === "commit",
         );
@@ -161,6 +172,8 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
         expect(
           (await c.git("show", "--format=", "--name-only", "HEAD")).split("\n"),
         ).toEqual(ids.map((x) => save(x).path));
+        expect(c.read(extra)).toBe(save("unrelated").content);
+        rmSync(c.file(extra));
         await c.git("rm", "-f", "--", ".ainella/notes.md");
       }
       expect((await c.status())?.changes).toBe("");
