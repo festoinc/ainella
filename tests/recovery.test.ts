@@ -260,8 +260,10 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
     c.write(".ainella/notes.md", "unrelated");
     await c.git("add", "--", ".ainella/notes.md");
     const review = await call("repository_diff", { id });
+    // Discard is always offered as the escape hatch from the pending lock.
     expect(review.actions.map((x: any) => x.arguments.action)).toEqual([
       "resume",
+      "discard",
     ]);
     expect((await done((await call("repository_commit")).jobId)).status).toBe(
       "failed",

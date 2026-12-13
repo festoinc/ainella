@@ -5,6 +5,7 @@ import {
   review,
   details,
   takeOver,
+  discardPending,
   commitPending,
 } from "./recovery.ts";
 import { configureEnvironments, policySummary } from "./network.ts";
@@ -358,7 +359,11 @@ const schemas: Record<string, any> = {
   repository_status: {},
   repository_sync: {},
   repository_diff: { id: str.optional() },
-  job_recover: { id: str, action: z.enum(["resume", "commit"]), confirm: str },
+  job_recover: {
+    id: str,
+    action: z.enum(["resume", "commit", "discard"]),
+    confirm: str,
+  },
   job_diagnose: {
     id: str.describe(
       "Job id to package for the internal resolver. Returns a secret-safe failure envelope.",
@@ -435,6 +440,16 @@ async function invoke(name: string, a: any) {
           "Review changed or action unavailable. Call repository_diff again with this job id.",
         );
       const p = pending()!;
+      if (a.action === "discard") {
+        const changes = discardPending(j.id, AbortSignal.timeout(10000));
+        save({ ...j, status: "discarded" });
+        return {
+          shouldPoll: false,
+          status: "discarded",
+          repository: await c.status(),
+          discarded: changes.pendingPaths,
+        };
+      }
       if (a.action === "commit") {
         const ctrl = new AbortController();
         controllers.set(j.id, ctrl);

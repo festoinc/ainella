@@ -176,3 +176,23 @@ test("an unseen verification challenge is an internal guard failure", async () =
     }).owner,
   ).toBe("setup");
 });
+
+test("a spec error mentioning a password field is not project data", async () => {
+  const { classify } = await import("../src/diagnosis.ts");
+  expect(
+    classify({
+      tool: "test_run",
+      outcome: "failed",
+      error:
+        'Unverified expectations: 1. The login form is displayed with a required Login field, a required Password field and a Login button. (insert // ainella:check 1)',
+    }).owner,
+  ).not.toBe("setup");
+  expect(
+    classify({
+      tool: "test_implementation",
+      outcome: "failed",
+      error:
+        "Selected credential profile repal_user needs nonblank string fields: password. Update credentials.yaml or select a configured profile.",
+    }).owner,
+  ).toBe("setup");
+});

@@ -237,15 +237,30 @@ async function decide(jobId: string, envelope: any, signal: AbortSignal) {
 }
 
 export async function resolveFailure(jobId: string): Promise<Report | null> {
-  const job = c.get("job:" + jobId);
+  let job = c.get("job:" + jobId);
   if (!job) return null;
   const ownerAlready = job.report as Report | undefined;
   if (ownerAlready) return ownerAlready;
+  // A cascade of blocked jobs after one failed implementation is a symptom. Report
+  // against the job that owns the pending files so the root cause gets one issue.
+  const pendingOwner = c.get("pending")?.id;
+  const rootId =
+    job.problem?.code === "PENDING_CHANGES" &&
+    pendingOwner &&
+    pendingOwner !== jobId
+      ? pendingOwner
+      : jobId;
+  const root = c.get("job:" + rootId);
+  if (root?.report) {
+    job.report = root.report;
+    c.put("job:" + jobId, job);
+    return root.report as Report;
+  }
   if (c.env.AINELLA_ISSUES === "off")
     return { owner: "internal", action: "disabled", reason: "AINELLA_ISSUES=off" };
   const signal = AbortSignal.timeout(20000);
   try {
-    const envelope = await diagnose(jobId);
+    const envelope = await diagnose(rootId);
     const decision = await decide(jobId, envelope, signal);
     const owner = owners.parse(decision.owner) as Owner;
     const report = composeReport({
@@ -272,7 +287,12 @@ export async function resolveFailure(jobId: string): Promise<Report | null> {
     c.log(jobId, "Failure reported", {
       kind: "issue",
       ...result,
+      ...(rootId !== jobId ? { rootJobId: rootId } : {}),
     });
+    if (rootId !== jobId) {
+      const owner = c.get("job:" + rootId);
+      if (owner) c.put("job:" + rootId, { ...owner, report: result });
+    }
     return result;
   } catch (e) {
     const result: Report = {

@@ -167,7 +167,13 @@ export function classify(input: {
     return { owner: "setup", hint: "Approve the origin/method for this environment." };
   if (code === "INVESTIGATION_REQUIRED" || code === "PLANNING_PATH_FORBIDDEN")
     return { owner: "internal", hint: "Investigate first, then save the scenario." };
-  if (/credential|profile|otp|password|login rejected|unauthorized/i.test(input.error))
+  // Only an explicit credential/verification problem is project data. A bare
+  // word such as "Password field" in a spec error must not hide an internal fault.
+  if (
+    /selected credential profile|credential profile not found|credentials\.yaml|static otp|missing qa_|login rejected|invalid email or password|incorrect password|unapproved (?:login|authentication) dependency|sessioncheck/i.test(
+      input.error,
+    )
+  )
     return {
       owner: "setup",
       hint: "Check the credentials.yaml profile, its fields and the verification code.",

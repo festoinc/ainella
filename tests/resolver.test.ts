@@ -98,6 +98,28 @@ test("Ainella files and deduplicates its own failure reports", async () => {
     expect(second?.url).toContain("/issues/1");
     expect(created).toBe(1);
     expect(calls.some((x) => /\/issues\/1\/comments$/.test(x.path))).toBe(true);
+    // The server attaches a report to its job; mirror that for the root job.
+    c.put("job:internal-1", { ...c.get("job:internal-1"), report: first });
+    // A cascade of blocked jobs reports against the root job, not itself.
+    c.put("pending", {
+      id: "internal-1",
+      branch: "b",
+      head: null,
+      changes: [],
+      verified: false,
+      ready: false,
+    });
+    const before = calls.length;
+    job(
+      "blocked-symptom",
+      "PENDING_CHANGES · test_edit · The checkout has pending changes.",
+      "PENDING_CHANGES",
+    );
+    const symptom = await resolveFailure("blocked-symptom");
+    expect(symptom).toEqual(first);
+    expect(calls.length).toBe(before);
+    c.put("pending", null);
+
     // The cycle architect reports through Ainella too.
     const { reportArchitecture } = await import("../src/resolver.ts");
     expect(

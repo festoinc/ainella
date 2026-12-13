@@ -2,6 +2,7 @@ import { reviewSecrets } from "./credentials.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
+import { unlinkSync } from "node:fs";
 import { parse } from "yaml";
 import * as c from "./core.ts";
 import { planningPath } from "./actions.ts";
@@ -156,6 +157,25 @@ export async function settleScenarios(signal: AbortSignal) {
   signal.throwIfAborted();
   await commitPending(p.id, signal, true);
   return true;
+}
+// A failed implementation can leave a pending set that no other job may touch and
+// that cannot be committed unverified. Discarding returns the checkout to HEAD so
+// the scenario can be planned or edited again; it is the escape hatch from the
+// pending-changes lock.
+export function discardPending(id: string, signal: AbortSignal) {
+  const p = pending();
+  if (!p || p.id !== id) throw Error("No pending changes for this job");
+  check(p);
+  signal.throwIfAborted();
+  for (const change of p.changes) {
+    if (change.kind === "created") unlinkSync(c.file(change.path));
+    else
+      raw("checkout", "HEAD", "--", change.path);
+  }
+  c.put("pending", null);
+  c.put("files", []);
+  c.put("writes:" + id, null);
+  return details({ ...p, changes: [] });
 }
 export async function commitPending(
   id: string,
@@ -387,6 +407,7 @@ function reviewChanges(id?: string) {
     decision: "Review these changes before choosing an action.",
     actions: [
       call("resume"),
+      call("discard"),
       ...(scenarioOnly(p) &&
       previews.every((x) => !commitPaths.includes(x.path) || !x.omitted)
         ? [call("commit")]
