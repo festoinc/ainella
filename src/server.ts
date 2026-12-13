@@ -11,6 +11,7 @@ import { configureEnvironments, policySummary } from "./network.ts";
 import { editTarget, deleteTarget, target } from "./maintenance.ts";
 import { managerInstructions, delegationDescriptions } from "./instructions.ts";
 import { listCredentials } from "./credentials.ts";
+import { diagnose } from "./diagnosis.ts";
 import Fastify from "fastify";
 import assets from "@fastify/static";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -343,6 +344,11 @@ const schemas: Record<string, any> = {
   repository_sync: {},
   repository_diff: { id: str.optional() },
   job_recover: { id: str, action: z.enum(["resume", "commit"]), confirm: str },
+  job_diagnose: {
+    id: str.describe(
+      "Job id to package for the internal resolver. Returns a secret-safe failure envelope.",
+    ),
+  },
   repository_commit: {},
   repository_push: {
     confirm: str
@@ -368,6 +374,8 @@ async function invoke(name: string, a: any) {
       return jobStatus(get("job:" + a.id));
     case "job_list":
       return jobs().map(jobStatus);
+    case "job_diagnose":
+      return diagnose(a.id);
     case "job_cancel":
       controllers.get(a.id)?.abort();
       return { requested: controllers.has(a.id) };
@@ -567,6 +575,8 @@ app.post("/mcp", async (req, res) => {
             ? "Poll only while shouldPoll is true. On waiting_for_input STOP POLLING immediately, ask the user the question and use job_resume after they reply."
             : name === "job_resume"
               ? "Resume a paused job with the user’s answer. Track only the new jobId."
+              : name === "job_diagnose"
+                ? "Package a failed, blocked or inconclusive job for the internal resolver: job record, event tail, network summaries, pending previews, project and credential field names, plus a fingerprint for issue dedupe. No secret values."
               : name === "credentials_list"
                 ? "List all demo profile and field names, configuration status and field support from credentials.yaml. No secrets or arguments required."
                 : (delegationDescriptions[name] ??
