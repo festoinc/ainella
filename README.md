@@ -25,6 +25,15 @@ Run `docker compose up --build`. Open http://localhost:3000 and enter the token.
 
 For local development use Node 24, Git, npm and Chromium. Run npm ci, npx playwright install chromium, npm run build and then `node --env-file=.env --import tsx src/server.ts`. On Linux export PLAYWRIGHT_BROWSERS_PATH pointing to your browser cache before launching so spawned tests find Chromium. Use localhost only. Data persists in .local or the two Docker volumes.
 
+### Workspace UI
+
+Run `npm run dev` to build the UI and start the application at http://localhost:3000 using `.env`. Docker serves the same UI on port 3000. Run only one of these servers at a time. For frontend hot reload with either server running, use `npm run dev:ui` and open the separate Vite URL. Vite proxies API requests to port 3000. Sign in with the workspace token. The token stays in memory, so a page reload requires signing in again. Use Ctrl+K or ⌘K to find a scenario. Hash links open individual scenarios and runs on the existing Fastify static server.
+
+Scenarios can include optional `displayTitle`, `userSummary` and `prerequisites` (a list of strings). Steps can include `displayAction` and `displayExpected`. These fields give readers plain-language descriptions. Keep the original action and expectation for execution. Existing scenarios use their original text when display fields are absent.
+
+Run `npm run test:ui` for the production build and Chromium checks. The integration checks use a temporary workspace on 127.0.0.2 port 3000.
+
+
 ## OpenCode Go
 
 Set these entries in .env and recreate the container with `docker compose up -d --build`.

@@ -141,12 +141,12 @@ try {
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click({ timeout: 5000 });
   await click("Connect");
-  await click("Activity");
+  await page.getByRole("link", { name: "Activity" }).click();
   await page.getByText("Opening checkout").waitFor({ timeout: 8000 });
   await page.getByText(/The cause is unconfirmed/).click({ timeout: 5000 });
   await page.getByText(/HTTP 200/).waitFor({ timeout: 5000 });
   await page.locator(".preview").click({ timeout: 5000 });
-  await click("Close preview");
+  await click("Close");
   await click("Artifacts");
   await page.locator(".preview img").waitFor();
   await click("Technical logs");

@@ -1,5 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import "./activity.css";
+import { taskName as title } from "./model.ts";
+import { useSearchParams } from "react-router-dom";
+import {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogTitle,
+} from "./components/ui/dialog.tsx";
+import { Details } from "./components/common.tsx";
 
 type EventRow = {
   seq: number;
@@ -12,7 +21,7 @@ const display = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase());
 const status = (job: any) =>
   job.status === "completed" ? job.output?.result || "completed" : job.status;
-const title = (job: any) => job.args?.objective || display(job.tool);
+
 const date = (s: string) =>
   new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z");
 const clock = (s: string) => date(s).toLocaleTimeString([], { hour12: false });
@@ -58,7 +67,7 @@ export function readable(row: EventRow) {
 }
 function Preview({ shot, load }: { shot: string; load: Load }) {
   const [src, set] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
     let url = "",
       alive = true;
@@ -85,27 +94,35 @@ function Preview({ shot, load }: { shot: string; load: Load }) {
   if (!src || src === "error")
     return <p>{src ? "Preview unavailable" : "Loading preview…"}</p>;
   return (
-    <>
-      <button className="preview" onClick={() => dialog.current?.showModal()}>
-        <img src={src} alt="Expand browser screenshot" />
-      </button>
-      <dialog ref={dialog}>
-        <button onClick={() => dialog.current?.close()}>Close preview</button>
-        <img src={src} alt="Browser screenshot" />
-      </dialog>
-    </>
+    <Dialog>
+      <DialogTrigger asChild>
+        <button className="preview">
+          <img src={src} alt="Expand browser screenshot" />
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-[92vw]" aria-describedby={undefined}>
+        <DialogTitle>Browser screenshot</DialogTitle>
+        <img
+          className="max-h-[76vh] mx-auto"
+          src={src}
+          alt="Browser screenshot"
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
-function Task({
+export function Task({
+  fixedTab,
   job,
   load,
   revision,
 }: {
+  fixedTab?: string;
   job: any;
   load: Load;
   revision: number;
 }) {
-  const [tab, setTab] = useState("Timeline");
+  const [tab, setTab] = useState(fixedTab || "Timeline");
   const [data, set] = useState<{ events: EventRow[]; legacy: boolean }>();
   const [error, setError] = useState(false);
   const [selected, select] = useState("");
@@ -193,42 +210,44 @@ function Task({
 
   return (
     <div className="task">
-      <div className="taskhead">
-        <span className={"pill " + phase}>{display(phase)}</span>
-        <div className="eyebrow">
-          {display(job.tool)} · {date(job.time).toLocaleString()}
-        </div>
-        <h2>{title(job)}</h2>
-        {live && (
-          <div className="currentStep" role="status">
-            {currentStep}
+      {!fixedTab && (
+        <>
+          <div className="taskhead">
+            <span className={"pill " + phase}>{display(phase)}</span>
+            <div className="eyebrow">
+              {display(job.tool)} · {date(job.time).toLocaleString()}
+            </div>
+            <h2>{title(job)}</h2>
+            {live && (
+              <div className="currentStep" role="status">
+                {currentStep}
+              </div>
+            )}
+            <div className="metrics">
+              <span>
+                {Math.floor(duration / 60)}m {duration % 60}s
+              </span>
+              <span>
+                {issues} {issues === 1 ? "issue" : "issues"}
+              </span>
+            </div>
           </div>
-        )}
-        <div className="metrics">
-          <span>
-            {Math.floor(duration / 60)}m {duration % 60}s
-          </span>
-          <span>
-            {issues} {issues === 1 ? "issue" : "issues"}
-          </span>
-          {!!usage.length && <span>{usage.length} AI requests</span>}
-          {sum("totalTokens") && <span>{sum("totalTokens")} tokens</span>}
-        </div>
-      </div>
-      <div className="subtabs">
-        {["Timeline", "Artifacts", "Technical logs"].map((t) => (
-          <button
-            key={t}
-            aria-current={tab === t}
-            onClick={() => {
-              setTab(t);
-              select("");
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+          <div className="subtabs">
+            {["Timeline", "Artifacts", "Technical logs"].map((t) => (
+              <button
+                key={t}
+                aria-current={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  select("");
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {error && (
         <p role="alert">Refresh failed. Showing the last available events.</p>
       )}
@@ -335,29 +354,31 @@ function Task({
             ) : (
               <p>No browser captures yet.</p>
             )}
-            <h3>AI usage</h3>
-            {usage.length ? (
-              <dl>
-                {Object.entries({
-                  Provider: info.provider,
-                  Model: info.model || result?.model,
-                  Requests: usage.length,
-                  Input: sum("inputTokens"),
-                  Output: sum("outputTokens"),
-                  "Total tokens": sum("totalTokens"),
-                }).map(
-                  ([k, v]) =>
-                    v != null && (
-                      <div key={k}>
-                        <dt>{k}</dt>
-                        <dd>{v}</dd>
-                      </div>
-                    ),
-                )}
-              </dl>
-            ) : (
-              <p>No usage reported.</p>
-            )}
+            <details>
+              <summary>AI usage</summary>
+              {usage.length ? (
+                <dl>
+                  {Object.entries({
+                    Provider: info.provider,
+                    Model: info.model || result?.model,
+                    Requests: usage.length,
+                    Input: sum("inputTokens"),
+                    Output: sum("outputTokens"),
+                    "Total tokens": sum("totalTokens"),
+                  }).map(
+                    ([k, v]) =>
+                      v != null && (
+                        <div key={k}>
+                          <dt>{k}</dt>
+                          <dd>{v}</dd>
+                        </div>
+                      ),
+                  )}
+                </dl>
+              ) : (
+                <p>No usage reported.</p>
+              )}
+            </details>{" "}
           </aside>
         </div>
       )}
@@ -400,6 +421,7 @@ function Task({
       )}
       {tab === "Technical logs" && (
         <div className="panel">
+          <Details data={job} />
           <p>Job {job.id}</p>
           {events.map((e) => (
             <details key={e.seq}>
@@ -423,9 +445,13 @@ export function Activity({
   load: Load;
   revision: number;
 }) {
+  const [params] = useSearchParams();
   const [filter, F] = useState("All tasks"),
     [query, Q] = useState(""),
-    [id, S] = useState("");
+    [id, S] = useState(params.get("task") || "");
+  useEffect(() => {
+    S(params.get("task") || "");
+  }, [params]);
   const groups: Record<string, string[]> = {
     "All tasks": [],
     "In progress": ["running", "queued"],
@@ -445,7 +471,7 @@ export function Activity({
   const filtered = jobs.filter(
     (j) =>
       matches(j, filter) &&
-      [title(j), display(j.tool), j.id, j.args?.id]
+      [title(j), j.args?.objective, display(j.tool), j.id, j.args?.id]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase()),

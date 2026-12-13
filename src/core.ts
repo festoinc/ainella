@@ -347,6 +347,9 @@ export const scenario = z
   .object({
     id: z.string().regex(/^[\w-]+$/),
     title: z.string(),
+    displayTitle: z.string().optional(),
+    userSummary: z.string().optional(),
+    prerequisites: z.array(z.string()).optional(),
     feature: z.string(),
     mode: z.enum(["manual", "evaluation", "automated"]),
     surface: z.enum(["ui", "api", "hybrid"]),
@@ -355,6 +358,8 @@ export const scenario = z
         z
           .object({
             action: z.string(),
+            displayAction: z.string().optional(),
+            displayExpected: z.string().optional(),
             expected: z.string().trim().min(1).optional(),
             expectedPath: z
               .string()
