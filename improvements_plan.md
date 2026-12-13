@@ -95,7 +95,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 4. Explain network failures without exposing secrets
 
-- [ ] Implement and verify task 4.
+- [x] Implement and verify task 4.
 
 **Start in** `src/agent.ts`, `src/verification.ts`, `src/core.ts` and `tests/verification.test.ts`. Reuse policy decisions from task 1.
 

@@ -1,15 +1,114 @@
+import { unzipSync } from "fflate";
+import { Evidence, timedOut, visibleError } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
-import { readFile, unlink } from "node:fs/promises";
+import { readFile, unlink, realpath, stat } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
 import { relative, resolve } from "node:path";
 import type { JSONReport, JSONReportSuite } from "@playwright/test/reporter";
 import { clean, data, root, run } from "./core.ts";
 
 export function diagnostic(text: string) {
-  return clean(stripVTControlCharacters(text))
-    .replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, "$1")
+  return clean(
+    stripVTControlCharacters(text)
+      .replace(/https?:\/\/[^\s]+/gi, (url) =>
+        URL.canParse(url) ? new URL(url).origin : "[url]",
+      )
+      .replace(
+        /^.*\b(?:authorization|cookie|headers?|postData|request body|response body|console\.(?:log|error))\s*[:=(].*$/gim,
+        "[redacted]",
+      ),
+  )
     .trim()
     .slice(0, 3500);
+}
+
+// Read only failure metadata. Never pass trace entries, snapshots or browser
+// messages to the model, event store or MCP client.
+export async function collectFailure(
+  report: JSONReport,
+  id: string,
+  path: string,
+  evidence: Evidence,
+) {
+  let remaining = 16 * 1024 * 1024;
+  async function visit(suite: JSONReportSuite) {
+    for (const spec of suite.specs) {
+      if (
+        relative(root, resolve(report.config.rootDir, spec.file)) !== path ||
+        !new RegExp("(?:^|[^\\w-])" + id + "(?=$|[^\\w-])").test(spec.title)
+      )
+        continue;
+      for (const test of spec.tests) {
+        const result = test.results.find(
+          (r) => r.status === "failed" || r.status === "timedOut",
+        );
+        if (!result) continue;
+        if (result.status === "timedOut" || timedOut(result.error?.message))
+          evidence.signal("timeout");
+        for (const a of result.attachments ?? []) {
+          if (!a.path || !["trace", "error-context"].includes(a.name)) continue;
+          try {
+            const f = await realpath(a.path);
+            if (!f.startsWith(root + "/")) continue;
+            const info = await stat(f);
+            if (!info.isFile() || info.size > remaining) continue;
+            remaining -= info.size;
+            const bytes = await readFile(f);
+            if (a.name === "error-context") {
+              const snapshot = bytes
+                .toString()
+                .match(
+                  /# Page snapshot\s+\x60{3}yaml\n([\s\S]*?)\n\x60{3}/,
+                )?.[1];
+              if (snapshot && visibleError.test(snapshot))
+                evidence.signal("application");
+              continue;
+            }
+            const files = unzipSync(bytes, {
+              filter: (entry) => {
+                if (
+                  !entry.name.endsWith(".network") ||
+                  entry.originalSize > remaining
+                )
+                  return false;
+                remaining -= entry.originalSize;
+                return true;
+              },
+            });
+            for (const data of Object.values(files)) {
+              for (const line of new TextDecoder().decode(data).split("\n")) {
+                if (!line) continue;
+                const r = JSON.parse(line).snapshot;
+                if (
+                  typeof r?.request?.url !== "string" ||
+                  typeof r.request.method !== "string"
+                )
+                  continue;
+                const status = Number(r.response?.status);
+                const failure = r.response?._failureText;
+                if (!status && !failure) continue;
+                evidence.request(
+                  r.request.method,
+                  r.request.url,
+                  Number(r.time) || 0,
+                  status,
+                  failure
+                    ? timedOut(failure)
+                      ? "timeout"
+                      : "transport"
+                    : undefined,
+                );
+              }
+            }
+          } catch {
+            /* Missing or malformed artifacts cannot establish a cause. */
+          }
+        }
+      }
+    }
+    for (const child of suite.suites ?? []) await visit(child);
+  }
+  for (const suite of report.suites) await visit(suite);
 }
 
 export function parseReport(report: JSONReport, id: string, path: string) {
@@ -75,6 +174,7 @@ export async function runPlaywright(
   id: string,
   signal: AbortSignal,
   environment: Record<string, string | undefined>,
+  evidence: Evidence,
 ) {
   const output = resolve(data, randomUUID() + ".json");
   try {
@@ -102,12 +202,11 @@ export async function runPlaywright(
     try {
       report = JSON.parse(await readFile(output, "utf8"));
     } catch {
-      throw (
-        commandError || Error("Missing or unreadable Playwright JSON report")
-      );
+      throw Error("Missing or unreadable Playwright JSON report");
     }
+    if (commandError) await collectFailure(report, id, path, evidence);
     const summary = parseReport(report, id, path);
-    if (commandError) throw commandError;
+    if (commandError) throw Error("Playwright exited unsuccessfully");
     return summary;
   } finally {
     await unlink(output).catch(() => {});

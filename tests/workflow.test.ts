@@ -15,6 +15,12 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     callCount = 0;
   const prompts: any[] = [];
   const http = createServer(async (req, res) => {
+    if (req.url?.startsWith("/dummy-secret")) {
+      res.setHeader("Content-Type", "text/html");
+      return res.end(
+        '<div role="alert">Network Error dummy-secret</div><script>console.error("dummy-secret")</script>',
+      );
+    }
     if (req.url === "/profile") {
       authenticated =
         req.headers["x-user"] === "fake-account" &&
@@ -227,7 +233,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
           path,
           content: source.replace(
             "await page.goto('/')",
-            "expect('actual-heading').toBe('expected-heading');await page.goto('/')",
+            "await page.goto('/dummy-secret');expect('actual-heading').toBe('expected-heading')",
           ),
         },
         {
@@ -260,6 +266,10 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         .messages.filter((m: any) => m.role === "tool")
         .at(-1).content;
       expect(feedback).toContain("expected-heading");
+      expect(feedback).toContain(
+        "HTTP success does not confirm application success",
+      );
+      expect(feedback).not.toContain("dummy-secret");
       expect(feedback).toContain("actual-heading");
       expect(feedback).toContain("checkout.spec.ts:");
       expect(prompts.at(-1).messages[0].content).toContain(
@@ -289,6 +299,46 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       expect(await execute("test_run")).toMatchObject({ result: "passed" });
       expect(crossOrigin).toEqual(["PATCH /cart", "PATCH /cart"]);
     }
+    c.put("project", {
+      environments: { demo: { webUrl: url, networkPolicy: "restricted" } },
+    });
+    const privateURL = url + "/dummy-secret?key=dummy-secret";
+    queue.push(
+      {
+        op: "api",
+        url: privateURL,
+        method: "POST",
+        headers: { Cookie: "dummy-secret" },
+        body: "dummy-secret",
+      },
+      { op: "navigate", url: privateURL },
+      { op: "finish", summary: "Reviewed" },
+    );
+    const observed = await agent(
+      { id: "network-job", tool: "coverage_analyze", args: {} },
+      AbortSignal.timeout(30000),
+    );
+    expect(observed.network[0].events[0]).toMatchObject({
+      method: "POST",
+      origin: url,
+      decision: "blocked",
+      category: "policy",
+    });
+    expect(observed.network[1].events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 200, decision: "allowed" }),
+        expect.objectContaining({ category: "application" }),
+      ]),
+    );
+    expect(observed.network[1].summary).toContain("cause is unconfirmed");
+    const observations = prompts
+      .at(-1)
+      .messages.filter((m: any) => m.role === "tool");
+    expect(JSON.stringify(observations)).toContain("application");
+    expect(
+      JSON.stringify([prompts.at(-1), c.activity("network-job"), observed]),
+    ).not.toContain("dummy-secret");
+    c.put("project", project);
     vi.stubEnv("QA_PASSWORD", "host-only-secret");
     vi.stubEnv("CREDENTIALS_FILE", dir + "/credentials.yaml");
     writeFileSync(

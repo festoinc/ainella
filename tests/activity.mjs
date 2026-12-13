@@ -63,6 +63,26 @@ log(id, "AI request", {
 });
 log(id, "Opening checkout", { kind: "action", op: "navigate" });
 log(id, "Step finished", { kind: "result", shot, ms: 532 });
+log(id, "The page displayed an error.", {
+  kind: "network",
+  network: {
+    summary: "The page displayed an error. The cause is unconfirmed.",
+    events: [
+      {
+        step: 1,
+        action: "navigate",
+        category: "response",
+        method: "GET",
+        origin: "https://example.test",
+        decision: "allowed",
+        status: 200,
+        durationMs: 25,
+        count: 1,
+      },
+    ],
+    omitted: 0,
+  },
+});
 log(id, "completed");
 await page.setContent("<h1>Checkout</h1>");
 await page.screenshot({ path: dir + "/" + shot + ".png" });
@@ -123,6 +143,8 @@ try {
   await click("Connect");
   await click("Activity");
   await page.getByText("Opening checkout").waitFor({ timeout: 8000 });
+  await page.getByText(/The cause is unconfirmed/).click({ timeout: 5000 });
+  await page.getByText(/HTTP 200/).waitFor({ timeout: 5000 });
   await page.locator(".preview").click({ timeout: 5000 });
   await click("Close preview");
   await click("Artifacts");

@@ -250,6 +250,38 @@ function Task({
             )}
             <ol>
               {timeline.map((e, i) => {
+                if (e.detail.kind === "network") {
+                  const { summary, events, omitted } = e.detail.network;
+                  return (
+                    <li key={e.seq}>
+                      <time>{clock(e.time)}</time>
+                      <details>
+                        <summary>{summary}</summary>
+                        {events.map((event: any, index: number) => (
+                          <div className="elapsed" key={index}>
+                            Step {event.step} ·{" "}
+                            {labels[event.action] || event.action} ·{" "}
+                            {display(event.category)}
+                            {event.method && (
+                              <>
+                                {" "}
+                                · {event.method} {event.origin} ·{" "}
+                                {event.decision} · {event.durationMs} ms
+                              </>
+                            )}
+                            {event.status && <> · HTTP {event.status}</>}
+                            {event.count > 1 && <> × {event.count}</>}
+                          </div>
+                        ))}
+                        {omitted > 0 && (
+                          <div className="elapsed">
+                            {omitted} more events omitted
+                          </div>
+                        )}
+                      </details>
+                    </li>
+                  );
+                }
                 const next = timeline[i + 1];
                 if (e.detail.kind === "result" && e.detail.op !== "api")
                   return null;

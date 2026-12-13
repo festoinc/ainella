@@ -103,3 +103,128 @@ test("interactive locators distinguish labels, exact roles and CSS", async () =>
     await browser.close();
   }
 }, 30000);
+
+test("network evidence is bounded and keeps independent signals separate", async () => {
+  const { Evidence } = await import("../src/evidence.ts");
+  const e = new Evidence();
+  e.begin("click");
+  const url =
+    "https://dummy-secret:dummy-secret@example.test/dummy-secret?q=dummy-secret";
+  for (let i = 0; i < 30; i++) e.request("POST", url, 11, undefined, "policy");
+  e.request("POST", url, 10000, undefined, "timeout");
+  e.request("POST", url, 10, undefined, "transport");
+  e.request("POST", url, 8, 503);
+  e.request("POST", url, 9, 200);
+  e.signal("application");
+  const report = e.drain()!;
+  expect(report.events.map((x) => x.category)).toEqual([
+    "policy",
+    "timeout",
+    "transport",
+    "http",
+    "response",
+    "application",
+  ]);
+  expect(report.events[0]).toMatchObject({
+    count: 30,
+    decision: "blocked",
+    step: 1,
+    action: "click",
+    origin: "https://example.test",
+  });
+  expect(report.events[1]).toMatchObject({
+    durationMs: 10000,
+    decision: "allowed",
+  });
+  expect(report.summary).toContain("cause is unconfirmed");
+  expect(JSON.stringify(report)).not.toContain("dummy-secret");
+  expect(e.drain()).toBeUndefined();
+  e.begin("navigate");
+  for (let i = 0; i < 50; i++)
+    e.request("GET", "https://host" + i + ".test", 1, 200);
+  e.signal("browser");
+  const limited = e.drain()!;
+  expect(limited.events).toHaveLength(8);
+  expect(limited.omitted).toBe(43);
+  expect(limited.events.at(-1)?.category).toBe("browser");
+});
+
+test("sanitizes failed Playwright attempts including trace and error-context artifacts", async () => {
+  const { root } = await import("../src/core.ts");
+  const { collectFailure } = await import("../src/verification.ts");
+  const { Evidence } = await import("../src/evidence.ts");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { zipSync, strToU8 } = await import("fflate");
+  mkdirSync(root, { recursive: true });
+  const dir = mkdtempSync(root + "/test-artifacts-");
+  try {
+    const e = new Evidence();
+    e.begin("verify");
+    const resource = {
+      snapshot: {
+        time: 13,
+        request: {
+          method: "POST",
+          url: "https://test.example/dummy-secret?q=dummy-secret",
+          headers: ["dummy-secret"],
+          postData: "dummy-secret",
+        },
+        response: {
+          status: 200,
+          cookies: ["dummy-secret"],
+          content: "dummy-secret",
+        },
+      },
+    };
+    writeFileSync(
+      dir + "/trace.zip",
+      zipSync({
+        "0-trace.network": strToU8(JSON.stringify(resource)),
+        "trace.trace": strToU8("dummy-secret"),
+      }),
+    );
+    writeFileSync(
+      dir + "/error-context.md",
+      "# Page snapshot\n\n```yaml\n- alert: Network Error dummy-secret\n```",
+    );
+    const result = {
+      status: "timedOut",
+      error: { message: "dummy-secret" },
+      attachments: [
+        { name: "trace", path: dir + "/trace.zip" },
+        { name: "error-context", path: dir + "/error-context.md" },
+      ],
+    };
+    await collectFailure(
+      {
+        config: { rootDir: root },
+        suites: [
+          {
+            specs: [
+              {
+                title: "cart",
+                file: "cart.spec.ts",
+                tests: [{ results: [result] }],
+              },
+            ],
+          },
+        ],
+      } as any,
+      "cart",
+      "cart.spec.ts",
+      e,
+    );
+    const report = e.drain()!;
+    expect(report.events.map((x) => x.category)).toEqual([
+      "timeout",
+      "response",
+      "application",
+    ]);
+    expect(report.summary).toContain(
+      "HTTP success does not confirm application success",
+    );
+    expect(JSON.stringify(report)).not.toContain("dummy-secret");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

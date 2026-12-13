@@ -88,7 +88,7 @@ Existing environments without a policy retain restricted exploration. This also 
 
 Use only trusted repositories, code, models and operators in a disposable isolated environment. Generated tests, project configuration and lint commands execute code with workspace access. This version does not sandbox that code or enforce browser network rules on child processes. Enforce egress restrictions externally. Project business rules guide the model and are not comprehensive execution controls. Do not configure production systems or real payment credentials.
 
-Never supply secrets in MCP arguments, URLs, scenarios or project files. Model requests may include source, page content and API responses. Redaction and screenshot masking are best effort. Local job history and screenshots can contain sensitive data. Limit access and manage retention manually. Each successful interactive browser action can store a masked screenshot. Keep the data volume private and monitor disk usage. Review changes carefully before publishing. Failed work may leave a dirty checkout requiring manual recovery in the workspace volume.
+Never supply secrets in MCP arguments, URLs, scenarios or project files. Model requests may include source, page content and API status codes. Redaction and screenshot masking are best effort. Local job history and screenshots can contain sensitive data. Limit access and manage retention manually. Each successful interactive browser action can store a masked screenshot. Keep the data volume private and monitor disk usage. Review changes carefully before publishing. Failed work may leave a dirty checkout requiring manual recovery in the workspace volume.
 
 ## Development
 
@@ -117,6 +117,12 @@ A missing file returns an empty list. Invalid YAML or a missing accounts mapping
 ## Activity
 
 Choose a task to review its chronological timeline, AI usage and last browser capture. Use View capture for a historical step and Return to latest to resume automatic preview updates. Artifacts lists saved files, execution results and captures. Technical logs show event records without raw model responses or credential values supplied to browser tools. The dashboard refreshes every 3.5 seconds and shows local times. Historical jobs retain only the screenshots and usage data originally recorded.
+
+### Network evidence
+
+Expand a network observation in Activity to see the action, method, origin, HTTP status, elapsed time and policy decision when available. Ainella groups repeated events, retains up to eight groups per observation and includes the latest six observations in the MCP job. The next model step receives the same summary. A policy block, transport failure, HTTP error, timeout, browser exception and visible error are separate observations. HTTP 200 alone does not establish that the operation succeeded.
+
+Interactive API observations omit response bodies. Network summaries exclude paths, query strings, headers, cookies, payloads and console text. For failed automated checks Ainella looks for the matching Playwright result's local trace and page snapshot. Missing or oversized artifacts can limit the evidence. Visible error detection uses common English messages. Keep local traces private because the original artifacts can contain secrets.
 
 ## Agent tool calling
 

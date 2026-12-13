@@ -1,4 +1,4 @@
-import type { Browser } from "playwright";
+import type { Browser, Request } from "playwright";
 import { z } from "zod";
 
 export const httpMethod = z.string().regex(/^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]*$/);
@@ -70,7 +70,10 @@ export function networkPolicy(input: unknown) {
           "Restricted network policy cannot be enforced on repository code. Automated execution stopped before launching tools. Use manual exploration or explicitly configure networkPolicy=allow-all for a trusted test environment.",
         );
     },
-    async openPage(browser: Browser, blocked: (message: string) => void) {
+    async openPage(
+      browser: Browser,
+      blocked: (message: string, request: Request) => void,
+    ) {
       if (mode === "allow-all") return browser.newPage();
       const page = await browser.newPage({ serviceWorkers: "block" });
       const context = page.context();
@@ -81,6 +84,7 @@ export function networkPolicy(input: unknown) {
         if (!permits(req.url(), req.method())) {
           blocked(
             `Blocked ${req.method()} ${origin}. Check webUrl, apiUrl and allowedMethods.`,
+            req,
           );
           return route.abort();
         }
@@ -95,6 +99,7 @@ export function networkPolicy(input: unknown) {
           ) {
             blocked(
               `Blocked redirect from ${origin}. Open the approved destination directly.`,
+              req,
             );
             await route.abort();
           } else await route.fulfill({ response });
