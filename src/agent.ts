@@ -17,6 +17,7 @@ import {
   otpMessage,
   criterion,
   confirmLogin,
+  verificationRejection,
   loginIntent,
   loginOnly,
   missingCriterion,
@@ -662,7 +663,10 @@ ${phaseInstructions}`;
                   "The selected profile needs a static OTP in credentials.yaml for this verification step or an approved test session.",
                   true,
                 );
-              if (/\b(invalid|incorrect|expired|wrong)\b/i.test(out))
+              // Only a submitted code can be rejected, and only the form's own
+              // alert counts. Page-wide text such as "if the code has expired"
+              // must not block a valid code.
+              if (otpSubmitted && verificationRejection(out))
                 throw new AuthStop(
                   "Verification code rejected or expired. Check the selected profile’s OTP. Do not retry.",
                   true,

@@ -58,3 +58,26 @@ test("a pasted whole spec is accepted while a loose fragment must be one test", 
   expect(looksLikeCompleteSpec("test('id', () => {})")).toBe(false);
   expect(looksLikeCompleteSpec("test('id', () => {});test('other', () => {})")).toBe(false);
 });
+
+test("only the form alert marks a verification code as rejected", async () => {
+  const { verificationRejection } = await import("../src/authentication.ts");
+  // Helper copy on a normal challenge screen must never block a valid code.
+  expect(
+    verificationRejection(
+      [
+        "- heading \"Check your email\" [level=1]",
+        "- text: A 6-digit code was sent to you. If your code has expired, request a new one.",
+        "- textbox \"Code\"",
+        "- button \"Verify\"",
+      ].join("\n"),
+    ),
+  ).toBeNull();
+  expect(
+    verificationRejection(
+      [
+        "- heading \"Check your email\" [level=1]",
+        "- alert: Invalid verification code",
+      ].join("\n"),
+    ),
+  ).toContain("Invalid verification code");
+});

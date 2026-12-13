@@ -52,6 +52,21 @@ export class AuthStop extends Error {
     this.blocked = blocked;
   }
 }
+// A rejected code is reported by the form itself. Only an alert that names a
+// problem counts: scanning the whole page flags ordinary helper copy such as
+// "if the code has expired", which blocks a valid code.
+export function verificationRejection(snapshot: string) {
+  return (
+    snapshot
+      .split("\n")
+      .map((line) => line.trim())
+      .find(
+        (line) =>
+          /^-\s*(?:alert|status)\b/i.test(line) &&
+          /\b(?:invalid|incorrect|wrong|expired|rejected)\b/i.test(line),
+      ) ?? null
+  );
+}
 export const otpMessage =
   "Verification is incomplete. Check the selected profile’s static OTP in credentials.yaml or provide an approved test session. Do not retry the code.";
 export const dependencyMessage =
