@@ -618,10 +618,24 @@ ${phaseInstructions}`;
             !passwordEntered ||
             otpFilled ||
             !secrets.QA_OTP ||
-            new URL(page.url()).origin !== new URL(target.webUrl).origin ||
-            !challenge.test(await page.locator("body").ariaSnapshot())
+            new URL(page.url()).origin !== new URL(target.webUrl).origin
           )
             throw new AuthStop(otpMessage, true);
+          // The challenge can render a moment after the submit, and a timed-out
+          // fill leaves the page mid-update. Wait briefly for it instead of
+          // declaring the code rejected.
+          let ready = challenge.test(
+            await page.locator("body").ariaSnapshot(),
+          );
+          for (let i = 0; !ready && i < 10; i++) {
+            await page.waitForTimeout(500);
+            ready = challenge.test(await page.locator("body").ariaSnapshot());
+          }
+          if (!ready)
+            throw new AuthStop(
+              "The verification challenge is not visible on this page. Inspect the current page before entering the code.",
+              true,
+            );
         } else if (credentialFill || credentialApi) {
           if (submitted)
             throw new AuthStop(
@@ -721,10 +735,12 @@ ${phaseInstructions}`;
                 submitted = true;
               }
             } else if (a.op === "fill") {
-              if (otpFill) otpFilled = true;
               await locatorFor(page, a).fill(
                 otpFill ? secrets.QA_OTP : resolve(a.value),
               );
+              // Record the fill only once it succeeded: a timeout must not block
+              // the legitimate retry with an "already filled" rejection.
+              if (otpFill) otpFilled = true;
               if (credentialFill && /password/i.test(a.value))
                 passwordEntered = true;
             }

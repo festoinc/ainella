@@ -127,6 +127,11 @@ export function classify(input: {
   error: string;
 }) {
   const code = input.problem?.code ?? "";
+  if (/verification challenge is not visible/i.test(input.error))
+    return {
+      owner: "internal",
+      hint: "The interactive guard could not see the challenge; wait or inspect before entering the code.",
+    };
   if (/architecture review/i.test(input.error))
     return {
       owner: "internal",

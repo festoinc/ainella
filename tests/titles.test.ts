@@ -157,3 +157,22 @@ test("an unresolved architectural finding is an internal defect", async () => {
     }).owner,
   ).toBe("internal");
 });
+
+test("an unseen verification challenge is an internal guard failure", async () => {
+  const { classify } = await import("../src/diagnosis.ts");
+  expect(
+    classify({
+      tool: "test_planning",
+      outcome: "blocked",
+      error:
+        "The verification challenge is not visible on this page. Inspect the current page before entering the code.",
+    }).owner,
+  ).toBe("internal");
+  expect(
+    classify({
+      tool: "test_planning",
+      outcome: "blocked",
+      error: "Verification is incomplete. Check the selected profile’s static OTP in credentials.yaml. Do not retry the code.",
+    }).owner,
+  ).toBe("setup");
+});
