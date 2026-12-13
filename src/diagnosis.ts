@@ -100,15 +100,21 @@ export async function diagnose(id: string) {
   };
   // Same failure shape across users and runs shares one fingerprint, which keeps
   // filed issues deduplicated.
+  // A TypeScript failure has many wrappers (attempt limit, execution, run). Key it
+  // on the compiler diagnostic itself so the same broken file is one issue.
+  const tsError = error.match(/error TS\d+:\s*([^\n]{0,80})/);
+  const cause = tsError
+    ? "typescript:" + tsError[0]
+    : normalize(error);
   const fingerprint = createHash("sha256")
     .update(
       [
         job.tool,
-        problem?.code ?? "",
+        tsError ? "TYPESCRIPT" : (problem?.code ?? ""),
         result ?? "",
         job.status,
-        normalize(error),
-        problem?.phase ?? "",
+        cause,
+        tsError ? "" : (problem?.phase ?? ""),
       ].join("|"),
     )
     .digest("hex")

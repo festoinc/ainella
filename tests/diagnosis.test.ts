@@ -97,3 +97,24 @@ test("a failed job is packaged for the resolver without secret values", async ()
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60000);
+
+test("the same TypeScript failure fingerprints equally behind different wrappers", async () => {
+  const { diagnose } = await import("../src/diagnosis.ts");
+  const c = await import("../src/core.ts");
+  const put = (id: string, error: string, code?: string) =>
+    c.put("job:" + id, {
+      id,
+      tool: "test_implementation",
+      status: "failed",
+      time: new Date().toISOString(),
+      args: {},
+      error,
+      ...(code ? { problem: { code, phase: "test_implementation" } } : {}),
+      output: { result: "failed", error },
+    });
+  const ts =
+    "tests/ui/a.spec.ts(27,17): error TS2349: This expression is not callable. Type 'Locator' has no call signatures.";
+  put("wrapped", "ATTEMPT_LIMIT · test_implementation · The attempt limit was reached. Error: Command failed: ./node_modules/.bin/tsc --noEmit\n" + ts, "ATTEMPT_LIMIT");
+  put("plain", "Error: Command failed: ./node_modules/.bin/tsc --noEmit\n" + ts);
+  expect((await diagnose("wrapped")).fingerprint).toBe((await diagnose("plain")).fingerprint);
+});

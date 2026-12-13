@@ -1,6 +1,7 @@
 import { generateText, tool } from "ai";
 import { z } from "zod";
 import * as c from "./core.ts";
+import { existsSync } from "node:fs";
 
 // The internal architect runs on every created or changed spec, before
 // verification. It reviews the test code for architecture (shared fixtures,
@@ -149,9 +150,11 @@ export async function architect(input: {
   signal: AbortSignal;
   modelFor: (session: string) => any;
   write: (path: string, content: string) => void;
+  remove: (path: string) => void;
   log: (message: string, detail?: Record<string, unknown>) => void;
 }) {
-  const { jobId, specPath, files, signal, modelFor, write, log } = input;
+  const { jobId, specPath, files, signal, modelFor, write, remove, log } =
+    input;
   const source = files.find((f) => f.path === specPath)?.code ?? "";
   const before = reviewArchitecture({ specPath, source, files });
   if (!before.length) return { improved: false, issues: [] as Issue[] };
@@ -202,11 +205,31 @@ export async function architect(input: {
     throw Error(
       "Architecture review failed: the improvement did not update " + specPath + ". " + before.map((i) => i.code).join(", "),
     );
+  const originals = new Map(files.map((f) => [f.path, f.code]));
   for (const file of changes.files) {
     if (!editable(file.path))
       throw Error("Architecture review cannot write " + file.path);
     write(file.path, file.content);
   }
+  // The repository must still compile: an improvement that breaks a sibling spec
+  // blocks every later job because verification runs tsc over the whole repo.
+  const tsc = c.root + "/node_modules/.bin/tsc";
+  if (existsSync(tsc))
+    try {
+      await c.run(tsc, ["--noEmit"], signal);
+    } catch (e) {
+      for (const file of changes.files) {
+        const before = originals.get(file.path);
+        if (before === undefined) remove(file.path);
+        else write(file.path, before);
+      }
+      log("Architect improvement reverted: TypeScript failed", {
+        kind: "error",
+        category: "architecture",
+        message: String(e).slice(0, 600),
+      });
+      return { improved: false, issues: before };
+    }
   log("Architect improved the test", {
     kind: "architecture",
     summary: changes.summary,

@@ -34,6 +34,7 @@ import {
   attempted,
   recordAttempt,
   settleScenarios,
+  revertWrite,
 } from "./recovery.ts";
 import { networkPolicy } from "./network.ts";
 import { listCredentials, profileSecrets } from "./credentials.ts";
@@ -361,6 +362,9 @@ async function runJob(
         modelFor: model,
         write: (path, content) => {
           recordWrite(id, path, content);
+        },
+        remove: (path) => {
+          revertWrite(id, path);
         },
         log: (message, detail) => log(id, message, detail),
       }).then(() => index());

@@ -164,6 +164,9 @@ export async function signIn(page: Page) {
       write: (path, content) => {
         written[path] = content;
       },
+      remove: (path) => {
+        delete written[path];
+      },
       log: (message) => events.push(message),
     });
     expect(result.improved).toBe(true);

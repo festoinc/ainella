@@ -158,6 +158,23 @@ export async function settleScenarios(signal: AbortSignal) {
   await commitPending(p.id, signal, true);
   return true;
 }
+// Revert one pending file: delete a created file, restore a modified one.
+export function revertWrite(id: string, path: string) {
+  const p = pending();
+  if (!p || p.id !== id) throw Error("No pending changes for this job");
+  check(p);
+  const change = p.changes.find((x) => x.path === path);
+  if (!change) return;
+  if (change.kind === "created") unlinkSync(c.file(path));
+  else raw("checkout", "HEAD", "--", path);
+  p.changes = p.changes.filter((x) => x.path !== path);
+  p.ready = p.verified = false;
+  c.put("pending", p.changes.length ? p : null);
+  c.put(
+    "files",
+    p.changes.map((x) => x.path),
+  );
+}
 // A failed implementation can leave a pending set that no other job may touch and
 // that cannot be committed unverified. Discarding returns the checkout to HEAD so
 // the scenario can be planned or edited again; it is the escape hatch from the
