@@ -282,7 +282,7 @@ export async function setup(url?: string, base?: string) {
         },
       }),
       "playwright.config.ts":
-        "import {defineConfig} from '@playwright/test'\nexport default defineConfig({testDir:'tests',use:{baseURL:process.env.BASE_URL,trace:'retain-on-failure'}})",
+        "import {defineConfig} from '@playwright/test'\nconst baseURL=process.env.BASE_URL\nif(!baseURL)throw new Error('BASE_URL is required')\nexport default defineConfig({testDir:'tests',use:{baseURL,trace:'retain-on-failure'}})",
       "tsconfig.json":
         '{"compilerOptions":{"strict":true,"module":"NodeNext","target":"ES2022","skipLibCheck":true}}',
       "fixtures/test.ts": "export {test, expect} from '@playwright/test'",

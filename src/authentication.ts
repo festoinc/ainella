@@ -127,12 +127,16 @@ export async function confirmLogin(
 
 // Expand once when writing the spec so the repository remains runnable without Ainella.
 export const marker = "// ainella:assert-authenticated";
+// Keep the expansion sequential: a failed landmark assertion must stay the
+// reported failure instead of being masked by a finally block, and the
+// blocking challenge keeps its actionable message.
 export function assertion(check: Criterion, surface: string) {
   const ui = surface !== "api";
   const guard = ui
     ? `const authBody = await page.locator("body").ariaSnapshot();
 if (${challenge}.test(authBody)) throw new Error(${JSON.stringify(otpMessage)});
-if (${loginError}.test(authBody)) throw new Error("Visible login error");`
+if (${loginError}.test(authBody)) throw new Error("Visible login error");
+`
     : "";
   const proof =
     "landmark" in check
@@ -141,13 +145,8 @@ if (${loginError}.test(authBody)) throw new Error("Visible login error");`
 expect(session.ok()).toBe(true);
 expect((await session.json()).authenticated).toBe(true);`;
   return (
-    (ui
-      ? `try {
-${proof.replace(/^/gm, "  ")}
-} finally {
-${guard.replace(/^/gm, "  ")}
-}`
-      : proof) +
+    guard +
+    proof +
     '\ntest.info().annotations.push({ type: "ainella-authenticated" });'
   );
 }

@@ -32,3 +32,17 @@ test("a no-request expectation without an observed endpoint still asserts", () =
   );
   expect(exact).toContain('pathname === "/session"');
 });
+
+test("the authenticated expansion never masks the landmark assertion", async () => {
+  const { assertion, marker } = await import("../src/authentication.ts");
+  const ui = assertion({ landmark: "Recent Activities" }, "ui");
+  expect(marker).toBe("// ainella:assert-authenticated");
+  expect(ui).not.toContain("finally");
+  expect(ui).toContain('page.getByText("Recent Activities", { exact: true })');
+  expect(ui.indexOf("authBody")).toBeLessThan(ui.indexOf("Recent Activities"));
+  expect(ui.trim().endsWith('test.info().annotations.push({ type: "ainella-authenticated" });')).toBe(true);
+  const api = assertion({ sessionPath: "/session" }, "api");
+  expect(api).toContain("session.json()).authenticated");
+  expect(api).toContain("ainella-authenticated");
+  expect(api).not.toContain("authBody");
+});
