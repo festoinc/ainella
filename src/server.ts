@@ -142,6 +142,7 @@ function enqueue(tool: string, args: any) {
 }
 function coverage() {
   const scenarios = c.search();
+  const features = get("project")?.features;
   return {
     gaps: scenarios
       .filter(
@@ -151,9 +152,9 @@ function coverage() {
             !get("inventory", []).includes(x.implementation.file)),
       )
       .map((x) => x.id),
-    missingFeatures: (get("project")?.features || []).filter(
-      (f: string) => !scenarios.some((x) => x.feature === f),
-    ),
+    missingFeatures: (Array.isArray(features) ? features : [])
+      .filter((f: unknown): f is string => typeof f === "string")
+      .filter((f) => !scenarios.some((x) => x.feature === f)),
   };
 }
 async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
@@ -208,6 +209,23 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
             missing.join(", ") +
             " via setup_project. Use approved environments keyed by name with webUrl or apiUrl, roles with credentialsRef set to a credentials.yaml profile name.",
         };
+      // features feeds coverage reporting, so a string or object here would
+      // surface later as a raw TypeError. Correct it at the boundary instead.
+      if (
+        p.features !== undefined &&
+        (!Array.isArray(p.features) ||
+          p.features.some(
+            (f: unknown) => typeof f !== "string" || !f.trim(),
+          ))
+      )
+        return {
+          question:
+            'features must be a list of non-blank feature names, for example ["authentication", "reservations"]. Send the full config again with features corrected.',
+        };
+      if (Array.isArray(p.features))
+        p.features = [
+          ...new Set<string>(p.features.map((f: string) => f.trim())),
+        ];
       p.environments = configureEnvironments(
         p.environments,
         get("project")?.environments,
