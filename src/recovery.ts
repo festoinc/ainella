@@ -146,6 +146,17 @@ export async function finishWrites(
   c.put("writes:" + id, details({ ...p, verified }));
   if (c.auto()) await commitPending(id, signal);
 }
+// Planning leaves scenario files uncommitted when its job fails. In auto mode
+// settle them before the next change job so a failed plan cannot block the
+// ordinary plan -> implement flow with PENDING_CHANGES.
+export async function settleScenarios(signal: AbortSignal) {
+  const p = pending();
+  if (!p || !c.auto() || !scenarioOnly(p)) return false;
+  check(p);
+  signal.throwIfAborted();
+  await commitPending(p.id, signal, true);
+  return true;
+}
 export async function commitPending(
   id: string,
   signal: AbortSignal,

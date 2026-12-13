@@ -69,6 +69,26 @@ export function checks(step: Step, n: number) {
     code.push(
       `expect(new URL(page.url()).pathname).toBe(${JSON.stringify(step.expectedPath)});`,
     );
+  // A no-request expectation without an observed endpoint still has to assert
+  // something: watch mutating requests to this origin whose path looks like an
+  // authentication endpoint. Exact paths stay preferred when they were seen.
+  const genericNoRequest = !step.noRequestPath && noRequest(step.expected ?? "");
+  if (genericNoRequest)
+    code.push(`let loginRequests = 0;
+const authPath = /(?:login|log-in|log_in|signin|sign-in|sign_in|auth|session|token|otp|verify|password)/i;
+const observeLogin = (request: import("@playwright/test").Request) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(request.method())) return;
+  const target = new URL(request.url());
+  if (target.origin === new URL(page.url()).origin && authPath.test(target.pathname)) loginRequests++;
+};
+page.on("request", observeLogin);
+try {
+  await submit.click({ force: true });
+  await page.waitForTimeout(500);
+  expect(loginRequests).toBe(0);
+} finally {
+  page.off("request", observeLogin);
+}`);
   if (step.noRequestPath)
     code.push(`let loginRequests = 0;
 const observeLogin = (request: import("@playwright/test").Request) => {
@@ -107,22 +127,37 @@ export function validateChecks(source: string, id: string, steps: Step[]) {
   const missing: string[] = [];
   steps.forEach((s, i) => {
     const code = checks(s, i + 1);
-    if (
-      (s.expected && noRequest(s.expected) && !s.noRequestPath) ||
-      (code && !test.includes(code.replace(/^[ \t]+/gm, "")))
-    )
+    if (code && !test.includes(code.replace(/^[ \t]+/gm, "")))
       missing.push(
-        i +
-          1 +
-          ". " +
-          s.expected +
-          (code
-            ? " (insert // ainella:check " + (i + 1) + ")"
-            : " (record noRequestPath in YAML)"),
+        i + 1 + ". " + s.expected + " (insert // ainella:check " + (i + 1) + ")",
       );
   });
   if (missing.length)
     throw Error("Unverified expectations: " + missing.join("; "));
+}
+
+// The reporter matches step annotations by exact title, so a title that drifts
+// from the saved expectation is only discovered after a full browser run.
+// Check it statically so a repair costs one write, not one Playwright run.
+export function validateTitles(source: string, id: string, steps: Step[]) {
+  const { start, end } = locate(source, id);
+  const body = source.slice(start, end);
+  const titles = new Set(
+    [
+      ...body.matchAll(
+        /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
+      ),
+    ].map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1")),
+  );
+  const missing = steps.flatMap((step, i) =>
+    step.expected && !titles.has(i + 1 + ". " + step.expected) ? [i + 1] : [],
+  );
+  if (missing.length)
+    throw Error(
+      'Step title must match the saved expectation exactly for step ' +
+        missing.join(", ") +
+        ': use test.step("N. <expected>") with the saved text, including quoted landmark text.',
+    );
 }
 
 export function uncovered(

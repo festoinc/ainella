@@ -6,6 +6,7 @@ import {
   noRequest,
   expandChecks,
   validateChecks,
+  validateTitles,
   locate,
   type Step,
 } from "./expectations.ts";
@@ -21,7 +22,13 @@ import {
   dependencyMessage,
 } from "./authentication.ts";
 import { Evidence, timedOut, visibleError, type Summary } from "./evidence.ts";
-import { recordWrite, finishWrites, attempted, recordAttempt } from "./recovery.ts";
+import {
+  recordWrite,
+  finishWrites,
+  attempted,
+  recordAttempt,
+  settleScenarios,
+} from "./recovery.ts";
 import { networkPolicy } from "./network.ts";
 import { listCredentials, profileSecrets } from "./credentials.ts";
 import { profileContext } from "./core.ts";
@@ -256,7 +263,14 @@ async function runJob(
   if (runLinked || tool === "test_implementation" || tool === "test_fix_update")
     policy.requireRunner();
   const languageModel = runLinked ? undefined : model(args.sessionId ?? id);
-  if (changing && !args.resuming) await branch();
+  if (changing && !args.resuming) {
+    // A failed planning job can leave valid scenario files uncommitted. In auto
+    // mode settle them before implementation so PENDING_CHANGES cannot block the
+    // ordinary plan -> implement flow. A second planning job still requires a
+    // review, so it keeps the previous plan untouched.
+    if (tool !== "test_planning") await settleScenarios(signal);
+    await branch();
+  }
   const meta = {
     revision: (await status())?.head,
     hash: s && createHash("sha256").update(JSON.stringify(s)).digest("hex"),
@@ -289,6 +303,7 @@ async function runJob(
       throw Error("Expected spec referencing scenario id");
     validateSource(read(p));
     validateChecks(read(p), s.id, s.steps);
+    validateTitles(read(p), s.id, s.steps);
     if (
       loginAssertion &&
       !read(p)
@@ -423,7 +438,7 @@ async function runJob(
     const yamlGuide =
       "Each .ainella/scenarios/*.yaml needs id, title, feature, mode (automated/manual/evaluation), surface (ui/api/hybrid), and steps with action and expected. For evaluation include evaluation.passingScore and criteria with name, description and positive weight.";
     const phaseInstructions = planning
-      ? `Investigate the requested feature through the UI or API first. Save each requested scenario in a separate YAML file using write. ${yamlGuide} Use one observable expectation per step. Record observed route normalization explicitly in the expected text and expectedPath (final pathname only), never assume both routes are valid. For the empty login form record disabled state, no login request with noRequestPath (known login endpoint pathname), and username-only disabled state separately. Ask if the endpoint is unknown. Omit implementation. An optional proposedImplementationFile is a suggestion only. After all scenarios are saved, call finish with the saved IDs in the summary. Do not claim tests ran.`
+      ? `Investigate the requested feature through the UI or API first. Save each requested scenario in a separate YAML file using write. ${yamlGuide} Use one observable expectation per step. Record observed route normalization explicitly in the expected text and expectedPath (final pathname only), never assume both routes are valid. For the empty login form record disabled state, a no-request expectation, and username-only disabled state separately. Add noRequestPath only when you actually saw that endpoint; otherwise the check keeps the expectation and watches mutating requests to the application origin that look like authentication endpoints. Omit implementation. An optional proposedImplementationFile is a suggestion only. After all scenarios are saved, call finish with the saved IDs in the summary. Do not claim tests ran.`
       : coding
         ? `Inspect existing fixtures/pages/tests and reuse them before coding. ${yamlGuide} Include the scenario id in the test title. Report suspected regressions without altering expectations.
 - ${expectationGuide}
@@ -738,18 +753,6 @@ ${phaseInstructions}`;
             if (p.endsWith(".yaml")) {
               const next = scenario.parse(parse(a.content));
               scenarioId = next.id;
-              if (
-                planning &&
-                next.steps.some(
-                  (step) =>
-                    step.expected &&
-                    noRequest(step.expected) &&
-                    !step.noRequestPath,
-                )
-              )
-                throw Error(
-                  "Record the observed login endpoint pathname as noRequestPath or ask for it.",
-                );
               if (
                 planning &&
                 normalizedPath &&
