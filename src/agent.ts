@@ -48,6 +48,7 @@ import {
 } from "./verification.ts";
 import { qaTools, describe, locatorFor, planningPath } from "./actions.ts";
 import { randomUUID } from "node:crypto";
+import { architect } from "./architect.ts";
 import { copyFile } from "node:fs/promises";
 import { generateText, ToolChoiceViolationError, type ModelMessage } from "ai";
 import { openai } from "@ai-sdk/openai";
@@ -193,6 +194,23 @@ export async function agent(job: any, signal: AbortSignal) {
     }
   });
 }
+// Every TypeScript file the architect may read or rewrite.
+function repoCode() {
+  const found: { path: string; code: string }[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 4 || !existsSync(file(dir))) return;
+    for (const entry of readdirSync(file(dir), { withFileTypes: true })) {
+      const path = dir + "/" + entry.name;
+      if (entry.isDirectory()) walk(path, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith(".ts"))
+        try {
+          found.push({ path, code: read(path) });
+        } catch {}
+    }
+  };
+  for (const dir of ["tests", "fixtures", "pages"]) walk(dir, 0);
+  return found;
+}
 // Files that already encapsulate the profile sign-in flow.
 function signInHelpers() {
   const found: { path: string; code: string }[] = [];
@@ -313,6 +331,7 @@ async function runJob(
   }
   let installed = !!job.prepared;
   let attempt = 0;
+  const architected = new Set<string>();
   const verify = async (p: string) => {
     policy.requireRunner();
     if (!p)
@@ -325,6 +344,27 @@ async function runJob(
       !read(p).includes(s.id)
     )
       throw Error("Expected spec referencing scenario id");
+    // Every created or changed spec is architected before it is verified: the
+    // pass rewrites duplication, missing helpers/page objects, determinism and
+    // hardcoded origins. It runs once per spec per job.
+    if (
+      env.AINELLA_ARCHITECT !== "off" &&
+      (changing || tool === "verify_edit") &&
+      !architected.has(p)
+    ) {
+      architected.add(p);
+      await architect({
+        jobId: id,
+        specPath: p,
+        files: repoCode(),
+        signal,
+        modelFor: model,
+        write: (path, content) => {
+          recordWrite(id, path, content);
+        },
+        log: (message, detail) => log(id, message, detail),
+      }).then(() => index());
+    }
     validateSource(read(p));
     validateChecks(read(p), s.id, s.steps);
     validateTitles(read(p), s.id, s.steps);

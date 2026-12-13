@@ -145,3 +145,15 @@ test("resolver classifies a missing tool call and a rejected argument pair", asy
     }).owner,
   ).not.toBe("internal");
 });
+
+test("an unresolved architectural finding is an internal defect", async () => {
+  const { classify } = await import("../src/diagnosis.ts");
+  expect(
+    classify({
+      tool: "test_implementation",
+      outcome: "failed",
+      error:
+        "Error: Architecture review failed after improvement: duplicated-signin: tests/ui/a.spec.ts: reuse fixtures/signIn.ts",
+    }).owner,
+  ).toBe("internal");
+});

@@ -162,6 +162,10 @@ A failed, blocked or inconclusive job can be packaged for the internal resolver 
 | `target` | The application under test is broken | Jira ticket (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`) or a local draft |
 | `unknown` | Needs the resolver's judgement | local draft until classified |
 
+### Internal architect
+
+Every created or changed spec is architected **before** it is verified. The review is deterministic and cheap: fixture usage, duplicated sign-in flow, a missing shared helper, hardcoded origins, transient-state assertions and positional row matching. When it finds an issue, one forced-tool model call rewrites the affected files under `tests/`, `fixtures/` or `pages/` — extracting a shared helper or page object, removing duplication and fixing determinism — and the review runs again. A finding that survives the rewrite fails the job with `Architecture review failed after improvement: …`, so it cannot pass silently. Set `AINELLA_ARCHITECT=off` to skip the pass.
+
 After a clean cycle, `scripts/resolver/architecture.mjs` files the same kind of report for an architectural review of the generated tests (fixtures reuse, a shared sign-in helper, page objects, duplication, structure and determinism). Its fingerprint is the sorted category set, so the same architectural defect comments on the existing issue in later cycles.
 
 Classification is a first pass from the problem code and error text. The resolver, an operator-side AI process with access to the container and the application, may override the owner in the envelope before reporting. It first tries to settle the failure with internal resources and continue the run; only then does it file a report describing how the product should have prevented it.

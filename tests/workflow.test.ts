@@ -106,6 +106,7 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     AI_PROVIDER: "compatible",
     AI_BASE_URL: url,
     AI_MODEL: "mock",
+    AINELLA_ARCHITECT: "off",
     AINELLA_MAX_AGENT_STEPS: "4",
     GIT_TOKEN: "",
   });

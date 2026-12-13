@@ -127,6 +127,11 @@ export function classify(input: {
   error: string;
 }) {
   const code = input.problem?.code ?? "";
+  if (/architecture review/i.test(input.error))
+    return {
+      owner: "internal",
+      hint: "The internal architect could not resolve an architectural finding; review the generator rules.",
+    };
   if (code === "SETUP_REQUIRED")
     return {
       owner: "setup",

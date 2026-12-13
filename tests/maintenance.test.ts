@@ -7,7 +7,8 @@ test("scoped edits and confirmed deletion in shared specs", async () => {
   vi.stubEnv("REPO", "local")
     .stubEnv("WORKSPACE", dir)
     .stubEnv("DATA_DIR", dir)
-    .stubEnv("AINELLA_AUTO_COMMIT", "true");
+    .stubEnv("AINELLA_AUTO_COMMIT", "true")
+    .stubEnv("AINELLA_ARCHITECT", "off");
   try {
     const c = await import("../src/core.ts");
     const { editTarget, deleteTarget } = await import("../src/maintenance.ts");
