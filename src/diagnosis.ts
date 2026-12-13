@@ -127,6 +127,11 @@ export function classify(input: {
   error: string;
 }) {
   const code = input.problem?.code ?? "";
+  if (code === "SETUP_REQUIRED")
+    return {
+      owner: "setup",
+      hint: "Run setup_project with environments, policies, roles and features.",
+    };
   if (["PENDING_CHANGES", "REPEATED_FAILURE", "ATTEMPT_LIMIT"].includes(code))
     return {
       owner: "internal",

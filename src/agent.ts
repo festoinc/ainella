@@ -149,7 +149,7 @@ export async function agent(job: any, signal: AbortSignal) {
   const environments = project?.environments || {};
   const target =
     environments[job.args.environment || Object.keys(environments)[0]];
-  if (!target) throw Error("Configure an approved environment");
+  if (!target) throw new ActionError("SETUP_REQUIRED");
   const scenario = job.args.id && search().find((s) => s.id === job.args.id);
   let profile =
     job.args.credentialProfile ||

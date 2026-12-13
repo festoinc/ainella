@@ -11,6 +11,10 @@ const guidance = {
     "Network policy blocked this origin or method.",
     "Use an approved origin and method or call wait to request approval for the required change.",
   ],
+  SETUP_REQUIRED: [
+    "Ainella has no approved environment to work in.",
+    "Call setup_project with name, description, environments (webUrl/apiUrl, networkPolicy), policies, roles with credentialsRef and features, then retry.",
+  ],
   PENDING_CHANGES: [
     "The checkout has pending changes.",
     "Call repository_diff with the failed job id, then job_recover with the action it returns (resume to repair those same files, commit to keep them) before starting another change.",
@@ -55,6 +59,7 @@ export function issue(
       "INVESTIGATION_REQUIRED",
       "PLANNING_PATH_FORBIDDEN",
       "NETWORK_POLICY_BLOCKED",
+      "SETUP_REQUIRED",
     ].includes(code),
   };
 }
