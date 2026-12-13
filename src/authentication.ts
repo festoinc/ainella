@@ -24,7 +24,7 @@ type LoginScenario = {
   id?: string;
   title?: string;
   surface?: string;
-  authentication?: { success?: Criterion };
+  authentication?: { profile?: string; success?: Criterion };
 };
 type Environment = { sessionCheck?: string; webUrl?: string; apiUrl?: string };
 // Intent from the id and title only. A navigation scenario can reuse the
@@ -63,16 +63,30 @@ const loginError = new RegExp(
     "|\\b(?:invalid (?:login|password|username)|incorrect (?:password|username)|access denied|unauthorized|internal server error|page not found|authentication failed|login error|bad credentials)\\b",
   "i",
 );
+// A scenario that is *named* as a login test must record the criterion. A
+// follow-up scenario may mention sign-in in its title without being a login
+// test, so the strict requirement uses the leading phrase only.
+export function loginOnly(s: LoginScenario) {
+  const name = [s.id, s.title]
+    .join(" ")
+    .replace(/[-_]/g, " ")
+    .toLowerCase();
+  return (
+    /^(?:auth\s+)?(?:(?:successful|valid|approved|default|standard)\s+)?(?:login|log in|sign ?in|signin|authentication)\b/.test(
+      name,
+    ) &&
+    !/\b(invalid|incorrect|wrong|unsuccessful|fail\w*|negative|reject\w*|denied|expired|locked|unauthorized|error|forgot|reset)\b/.test(
+      name,
+    )
+  );
+}
+export const missingCriterion =
+  "Re-plan login with an observed authentication.success landmark or approved sessionPath.";
 export function criterion(
   s: LoginScenario,
   target: Environment,
 ): Criterion | undefined {
   const check = s.authentication?.success;
-  if (!check && positiveLogin(s))
-    throw new AuthStop(
-      "Re-plan login with an observed authentication.success landmark or approved sessionPath.",
-      true,
-    );
   if (check && "landmark" in check && s.surface === "api")
     throw new AuthStop(
       "Configure an approved sessionCheck for API login.",

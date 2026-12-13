@@ -78,28 +78,34 @@ test("a navigation scenario may reuse the session criterion away from the landin
   try {
     const c = await import("../src/core.ts");
     const { agent } = await import("../src/agent.ts");
-    const { loginIntent } = await import("../src/authentication.ts");
+    const { loginIntent, loginOnly } = await import("../src/authentication.ts");
     await c.initializeWorkspace();
     await c.git("add", "--", "fixtures/test.ts");
     await c.commit();
     c.put("project", {
       environments: { demo: { webUrl: url, networkPolicy: "allow-all" } },
     });
+    // A follow-up scenario may mention signing in without being a login test,
+    // and it does not need to repeat authentication.success.
     const reservations = {
       id: "reservations-list",
-      title: "Reservations list is visible",
+      title: "Reservations list after signing in",
       feature: "reservations",
       mode: "manual",
       surface: "ui",
       steps: [{ action: "Open reservations", expected: "RSV-1 is visible" }],
-      authentication: {
-        profile: "sample",
-        success: { landmark: "Sign out" },
-      },
+      authentication: { profile: "sample" },
     };
-    // Intent is decided by the id and title, not by the reused criterion.
+    // Intent is decided by the id and title, not by a recorded criterion.
     expect(loginIntent(reservations)).toBe(false);
-    expect(loginIntent({ id: "login-success" })).toBe(true);
+    expect(loginOnly(reservations)).toBe(false);
+    // A loose login mention still counts as auth evidence, but never as a
+    // requirement to record a criterion.
+    expect(loginIntent({ id: "reservations-after-sign-in" })).toBe(true);
+    expect(loginOnly({ id: "reservations-after-sign-in" })).toBe(false);
+    expect(loginOnly({ id: "login-success" })).toBe(true);
+    expect(loginOnly({ id: "auth-successful-login-with-otp" })).toBe(true);
+    expect(loginOnly({ id: "auth-rejected-password-login" })).toBe(false);
     expect(loginIntent({ id: "login-rejected" })).toBe(false);
 
     queue.push(

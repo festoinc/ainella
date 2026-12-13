@@ -252,10 +252,15 @@ test("sanitizes failed Playwright attempts including trace and error-context art
 });
 
 test("positive login classification and approved session evidence", async () => {
-  const { positiveLogin, criterion, confirmLogin } =
+  const { positiveLogin, criterion, confirmLogin, loginOnly } =
     await import("../src/authentication.ts");
   expect(positiveLogin({ id: "login-invalid-password" })).toBe(false);
-  expect(() => criterion({ id: "login-success" }, {})).toThrow("Re-plan");
+  // The requirement is raised by the job that plans or runs a login, not by
+  // every scenario that merely mentions signing in.
+  expect(criterion({ id: "login-success" }, {})).toBeUndefined();
+  expect(loginOnly({ id: "login-success" })).toBe(true);
+  expect(loginOnly({ id: "reservations-after-sign-in" })).toBe(false);
+  expect(loginOnly({ id: "login-invalid-password" })).toBe(false);
   const check = { sessionPath: "/session" };
   expect(() => criterion({ authentication: { success: check } }, {})).toThrow(
     "unapproved",

@@ -18,6 +18,8 @@ import {
   criterion,
   confirmLogin,
   loginIntent,
+  loginOnly,
+  missingCriterion,
   marker,
   positiveLogin,
   dependencyMessage,
@@ -243,7 +245,8 @@ async function runJob(
   let loginCheck: ReturnType<typeof criterion>;
   if (auth) {
     try {
-      loginCheck = criterion(s, target)!;
+      loginCheck = criterion(s, target);
+      if (!loginCheck) return stopped(new AuthStop(missingCriterion, true));
       loginAssertion = assertion(loginCheck, s.surface);
     } catch (e) {
       if (e instanceof AuthStop) return stopped(e);
@@ -414,7 +417,13 @@ async function runJob(
       "Login was already attempted twice in this job. Report the observed outcome instead of retrying.";
     const checkLogin = async (next: any) => {
       const check = criterion(next, target);
-      if (!check) return;
+      if (!check) {
+        // Only a login-titled scenario planned after an attempted sign-in must
+        // carry the criterion; a follow-up scenario may mention sign-in freely.
+        if (planning && submitted && loginOnly(next))
+          throw new AuthStop(missingCriterion, true);
+        return;
+      }
       if (
         next.authentication.profile !== demoAccounts.selectedProfile &&
         planning
