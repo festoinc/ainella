@@ -17,6 +17,7 @@ import {
   otpMessage,
   criterion,
   confirmLogin,
+  loginIntent,
   marker,
   positiveLogin,
   dependencyMessage,
@@ -419,6 +420,11 @@ async function runJob(
         planning
       )
         throw Error("Record the selected authentication.profile");
+      // Live confirmation belongs to the login scenario itself. A navigation or
+      // list scenario may reuse the recorded criterion, but its page is no
+      // longer the signed-in landing view, so demanding the landmark there
+      // rejects a correct plan.
+      if (!loginIntent(next)) return;
       await confirmLogin(
         page,
         check,
@@ -445,7 +451,7 @@ async function runJob(
     const yamlGuide =
       "Each .ainella/scenarios/*.yaml needs id, title, feature, mode (automated/manual/evaluation), surface (ui/api/hybrid), and steps with action and expected. For evaluation include evaluation.passingScore and criteria with name, description and positive weight.";
     const phaseInstructions = planning
-      ? `Investigate the requested feature through the UI or API first. Save each requested scenario in a separate YAML file using write. ${yamlGuide} Use one observable expectation per step. Record observed route normalization explicitly in the expected text and expectedPath (final pathname only), never assume both routes are valid. For the empty login form record disabled state, a no-request expectation, and username-only disabled state separately. Add noRequestPath only when you actually saw that endpoint; otherwise the check keeps the expectation and watches mutating requests to the application origin that look like authentication endpoints. Omit implementation. An optional proposedImplementationFile is a suggestion only. After all scenarios are saved, call finish with the saved IDs in the summary. Do not claim tests ran.`
+      ? `Investigate the requested feature through the UI or API first. Save each requested scenario in a separate YAML file using write. ${yamlGuide} Use one observable expectation per step. Record observed route normalization explicitly in the expected text and expectedPath (final pathname only), never assume both routes are valid. Record expectedPath only when the same document's pathname genuinely changed after the action: never infer a host, route or path from a network request, redirect or another origin, and never put an origin or host in expected text. Record authentication.success only on the successful-login scenario; navigation, list and follow-up scenarios record authentication.profile only. For the empty login form record disabled state, a no-request expectation, and username-only disabled state separately. Add noRequestPath only when you actually saw that endpoint; otherwise the check keeps the expectation and watches mutating requests to the application origin that look like authentication endpoints. Omit implementation. An optional proposedImplementationFile is a suggestion only. After all scenarios are saved, call finish with the saved IDs in the summary. Do not claim tests ran.`
       : coding
         ? `Inspect existing fixtures/pages/tests and reuse them before coding. ${yamlGuide} Include the scenario id in the test title. Report suspected regressions without altering expectations.
 - ${expectationGuide}

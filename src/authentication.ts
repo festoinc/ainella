@@ -27,17 +27,22 @@ type LoginScenario = {
   authentication?: { success?: Criterion };
 };
 type Environment = { sessionCheck?: string; webUrl?: string; apiUrl?: string };
-export function positiveLogin(s: LoginScenario) {
+// Intent from the id and title only. A navigation scenario can reuse the
+// session criterion without being a login scenario, so the recorded
+// authentication.success must not turn it into one.
+export function loginIntent(s: LoginScenario) {
   const intent = [s.id, s.title].join(" ").replace(/[-_]/g, " ");
   return (
-    !!s.authentication?.success ||
-    (/\b(log ?in|sign ?in|authentication|authenticate|authenticated session)\b/i.test(
+    /\b(log ?in|sign ?in|authentication|authenticate|authenticated session)\b/i.test(
       intent,
     ) &&
-      !/\b(invalid|incorrect|wrong|unsuccessful|fail\w*|negative|reject\w*|denied|missing|required|empty|blank|validation|expired|locked|unauthorized|error|logout|sign out|form|page|forgot|reset)\b/i.test(
-        intent,
-      ))
+    !/\b(invalid|incorrect|wrong|unsuccessful|fail\w*|negative|reject\w*|denied|missing|required|empty|blank|validation|expired|locked|unauthorized|error|logout|sign out|form|page|forgot|reset)\b/i.test(
+      intent,
+    )
   );
+}
+export function positiveLogin(s: LoginScenario) {
+  return !!s.authentication?.success || loginIntent(s);
 }
 
 export class AuthStop extends Error {
