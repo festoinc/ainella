@@ -271,10 +271,25 @@ export async function editTarget(a: Edit, jobId: string, signal: AbortSignal) {
     testSource = input.testSource;
   }
   const files: FileChange[] = [];
-  if (editYaml !== !!changes || !!linked !== !!testSource)
+  // Name the missing piece for the chosen target instead of one generic sentence.
+  if (editYaml && !changes)
     throw Error(
-      "Supply changes for scenario edits and testSource for test edits",
+      "This edit covers the scenario: supply changes (YAML fields) or an objective.",
     );
+  if (!editYaml && !testSource)
+    throw Error(
+      "This edit covers the test: supply testSource (one test declaration) or an objective, or use target both.",
+    );
+  if (!editYaml && changes)
+    throw Error(
+      "Scenario changes are ignored for target test. Use target both to edit the scenario too.",
+    );
+  if (editYaml && testSource && a.target === "scenario")
+    throw Error(
+      "testSource is ignored for target scenario. Use target both to edit the test too.",
+    );
+  if (editYaml && !!linked !== !!testSource && a.target === "both")
+    throw Error("target both needs changes and testSource together.");
   let steps = s.steps;
   if (changes) {
     const doc = parseDocument(yaml);

@@ -19,6 +19,9 @@ export const categories = [
   "hardcoded-origin",
   "transient-assertion",
   "positional-row",
+  "no-page-object",
+  "hardcoded-literal",
+  "duplication",
 ] as const;
 
 const transient =
@@ -72,9 +75,62 @@ export function reviewArchitecture(input: {
 
   if (
     /getByRole\(\s*['"]row['"]\s*\)[^;]*\.filter\(\{\s*hasText:\s*\/\^?\\?d\{/.test(source) ||
-    /getByRole\(\s*['"]row['"]\s*\)[^;]*\.first\(\)/.test(source)
+    /getByRole\(\s*['"]row['"]\s*\)[^;]*\.first\(\)/.test(source) ||
+    /(?:row|Row|table|Table|\btr\b)[^\n]*\.(?:first|last)\(\)|[^\n]*\.nth\(\s*0\s*\)[^\n]*(?:row|Row|tr\b)/.test(source)
   )
     add("positional-row", "identify a row by one stable visible field, not by position or a numeric pattern");
+
+  // A page object that exists but is bypassed is architecture debt: the screen is
+  // modelled twice and the copies drift.
+  const pageObjects = files.filter((f) => /^pages\/[\w./-]+\.ts$/.test(f.path));
+  if (
+    pageObjects.length &&
+    !/from\s+['"][^'"]*pages\//.test(source) &&
+    (source.match(/\.getBy[A-Z]\w*\(/g) ?? []).length >= 6
+  )
+    add(
+      "no-page-object",
+      "import an existing page object from pages/ instead of rebuilding the screen with raw locators",
+    );
+
+  // The same 6+ line block in two specs is a missing helper.
+  const lines = (code: string) =>
+    code
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("//"));
+  const mine = lines(source);
+  const foreign = files
+    .filter((f) => f.path !== specPath && /^tests\/.+\.spec\.ts$/.test(f.path))
+    .map((f) => lines(f.code).join("\n"));
+  if (mine.length >= 6 && foreign.length) {
+    for (let i = 0; i + 6 <= mine.length && i < 200; i++) {
+      const window = mine.slice(i, i + 6).join("\n");
+      if (foreign.some((other) => other.includes(window))) {
+        add(
+          "duplication",
+          "a 6-line block is duplicated in another spec; extract a shared helper",
+        );
+        break;
+      }
+    }
+  }
+
+  // A live id or value baked into a locator turns red on the next data change.
+  if (
+    source
+      .split("\n")
+      .some(
+        (l) =>
+          /\b\d{5,}\b/.test(l) &&
+          /getBy|toHave|toContain|filter\(|expect\(/.test(l) &&
+          !/test\.step\(/.test(l),
+      )
+  )
+    add(
+      "hardcoded-literal",
+      "identify content by a stable field, not by a hardcoded id or value",
+    );
 
   return issues;
 }
@@ -113,7 +169,7 @@ export async function architect(input: {
       c.env.AI_PROVIDER === "opencode-go"
         ? { "user-agent": "Ainella/1.0.0" }
         : undefined,
-    system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; model a reused screen as a page object under pages/; remove duplicated blocks; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change.`,
+    system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it instead of rebuilding the screen (model a new screen as a page object); remove duplicated blocks; never bake a live id or value into a locator; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change.`,
     prompt: c.clean(
       JSON.stringify({
         specPath,

@@ -277,6 +277,11 @@ export class AttemptLimits {
     this.verified.add(fingerprint);
   }
   failed(operation: string, message: string) {
+    // An interaction timeout is transient: the same action may succeed on the next
+    // attempt, so counting it as a repeated failure turns a slow page into a dead
+    // end. A verification timeout stays repeat-countable: a hanging test is real.
+    if (operation !== "verify" && /\btimed?\s*out\b|timeout/i.test(message))
+      return;
     const key = message
       .replace(/\b\d+(?:\.\d+)?\s*(?:ms|seconds)\b/g, "<duration>")
       .replace(/:\d+:\d+/g, ":location");

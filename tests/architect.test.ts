@@ -175,3 +175,43 @@ export async function signIn(page: Page) {
     server.close();
   }
 }, 60000);
+
+test("the architect review flags page-object bypass, duplication and hardcoded ids", async () => {
+  const { reviewArchitecture } = await import("../src/architect.ts");
+  const pageObject = {
+    path: "pages/reservations.page.ts",
+    code: "import type { Page } from '@playwright/test'\nexport class ReservationsPage { constructor(private p: Page) {} }",
+  };
+  const inline = `import {test, expect} from '../../fixtures/test'
+test('reservations-list: rows', async ({page}) => {
+  await expect(page.getByRole('heading', {name: 'Reservations'})).toBeVisible()
+  await expect(page.getByRole('textbox', {name: 'Search'})).toBeVisible()
+  await expect(page.getByRole('button', {name: 'Search'})).toBeVisible()
+  await expect(page.getByRole('combobox')).toBeVisible()
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await expect(page.getByText('1195562311')).toBeVisible()
+  await expect(page.getByText('Desert Oasis Resort')).toBeVisible()
+})`;
+  const codes = reviewArchitecture({
+    specPath: "tests/ui/reservations.spec.ts",
+    source: inline,
+    files: [{ path: "tests/ui/reservations.spec.ts", code: inline }, pageObject],
+  }).map((i) => i.code);
+  expect(codes).toContain("no-page-object");
+  expect(codes).toContain("positional-row");
+  expect(codes).toContain("hardcoded-literal");
+
+  // The same body copied into a second spec is the missing-helper case.
+  const shared = inline.replace("reservations-list: rows", "second: rows");
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/second.spec.ts",
+      source: shared,
+      files: [
+        { path: "tests/ui/second.spec.ts", code: shared },
+        { path: "tests/ui/reservations.spec.ts", code: inline },
+        pageObject,
+      ],
+    }).map((i) => i.code),
+  ).toContain("duplication");
+});

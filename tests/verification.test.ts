@@ -303,3 +303,12 @@ test("positive login classification and approved session evidence", async () => 
     await browser.close();
   }
 }, 30000);
+
+test("a timeout does not count as a repeated failure", async () => {
+  const { AttemptLimits } = await import("../src/verification.ts");
+  const limits = new AttemptLimits();
+  expect(limits.failed("click", "Browser action timed out.")).toBeUndefined();
+  expect(limits.failed("click", "Browser action timed out.")).toBeUndefined();
+  expect(limits.failed("click", "Locator not visible")).toBeUndefined();
+  expect(limits.failed("click", "Locator not visible")).toBe("REPEATED_FAILURE");
+});
