@@ -140,6 +140,21 @@ For cookie-based sessions, configure an approved GET path such as `sessionCheck:
 
 Re-plan existing successful login scenarios that lack a criterion. For generated specs, Ainella expands `// ainella:assert-authenticated` inside the test after login into Playwright assertions and a runtime annotation. Verification requires both the generated check and evidence that it ran. Assert sign-in with the landmark, never with an absolute URL or origin: a cross-origin login or verification call is not a page navigation, so the browser URL can stay on the login origin while the signed-in application loads elsewhere. Manual runs check the live session before accepting a pass. OTP challenges and unapproved dependencies block verification. Review the reported action before starting another run. A failed assertion in a login scenario is reported as an execution failure unless the authenticated landmark itself is missing, so review the reported step before changing credentials.
 
+## Failure diagnosis and the internal resolver
+
+A failed, blocked or inconclusive job can be packaged for the internal resolver with the MCP tool `job_diagnose` and the job id. The response is one secret-safe record: the job, the tail of its events, network summaries, pending previews, the project, the affected scenarios and credential **field names** only, plus a stable fingerprint. Identical failures share a fingerprint, which keeps filed issues deduplicated.
+
+`scripts/resolver/envelope.sh <job_id>` fetches it from a local server. `scripts/resolver/report.mjs <envelope.json>` then files the report, and exits without a ticket for project-data problems:
+
+| Classified owner | Meaning | Report |
+| --- | --- | --- |
+| `internal` | Ainella or the generated tests are at fault | GitHub issue in the Ainella repository, deduplicated by fingerprint |
+| `setup` | Project data is wrong (credentials, origin approval, missing field) | no ticket; prints the failing action and the reason |
+| `target` | The application under test is broken | Jira ticket (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`) or a local draft |
+| `unknown` | Needs the resolver's judgement | local draft until classified |
+
+Classification is a first pass from the problem code and error text. The resolver, an operator-side AI process with access to the container and the application, may override the owner in the envelope before reporting. It first tries to settle the failure with internal resources and continue the run; only then does it file a report describing how the product should have prevented it.
+
 ## Docker job logs
 
 Follow the running container with `docker logs -f ainella-test` or use `docker compose logs -f ainella`. Each job record is one JSON line. Filter by the `jobId` returned by MCP.
