@@ -70,8 +70,10 @@ function gh(args, input) {
 
 function existingIssue() {
   try {
+    // Do not depend on the search index: it lags behind issue creation and does
+    // not index HTML comments, so back-to-back reports would file duplicates.
+    // Read the labelled issues and match the fingerprint in the body instead.
     const found = JSON.parse(
-      // Search a visible token: GitHub search does not index HTML comments.
       gh([
         "issue",
         "list",
@@ -81,14 +83,12 @@ function existingIssue() {
         "all",
         "--label",
         label,
-        "--search",
-        `${fingerprint} in:body`,
         "--json",
-        "number,state",
+        "number,state,body",
         "--limit",
-        "5",
+        "200",
       ]),
-    );
+    ).filter((issue) => String(issue.body || "").includes(fingerprint));
     // Prefer the open canonical issue over a closed duplicate.
     return (found.find((issue) => issue.state === "OPEN") ?? found[0]) ?? null;
   } catch {

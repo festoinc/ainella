@@ -99,12 +99,8 @@ const envelope = {
 const out = join(dirname(file), "architecture-envelope.json");
 writeFileSync(out, JSON.stringify(envelope, null, 1));
 console.log(`architecture: ${categories.join(",")} -> ${out}`);
-if (dryRun) {
-  execFileSync(process.execPath, [join(dirname(file), "..", "..", "scripts", "resolver", "report.mjs"), out, "--dry-run"], {
-    stdio: "inherit",
-  });
-} else {
-  execFileSync(process.execPath, [join(dirname(file), "..", "..", "scripts", "resolver", "report.mjs"), out], {
-    stdio: "inherit",
-  });
-}
+// Resolve the reporter from this script's own location, never from the envelope.
+const reporter = join(import.meta.dirname, "report.mjs");
+execFileSync(process.execPath, [reporter, out, ...(dryRun ? ["--dry-run"] : [])], {
+  stdio: "inherit",
+});
