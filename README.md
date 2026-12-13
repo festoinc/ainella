@@ -52,6 +52,8 @@ The connecting assistant manages the request. Ainella performs discovery, planni
 
 Call `job_status` with the returned jobId as id. Poll only while `shouldPoll` is true and respect `pollAfterMs`. On `waiting_for_input`, stop polling, show the top-level `question`, then send the answer to `job_resume` and follow only its new jobId. The original job records `resumedJobId`. Check output and error separately from job completion. Calls with partial setup data can be followed by another setup_project call.
 
+Job responses can include an `issues` history and a terminal `problem`. Each entry includes a stable `code`, `phase`, explanation, `nextAction`, `retryable` flag and a relative file path when safe. A retryable issue lets Ainella correct a step within the job. Always use the top-level `shouldPoll` and `nextAction` to decide what the manager does next. For `PENDING_CHANGES`, review `repository_status` and `repository_diff` before requesting more edits.
+
 ### Reviewing repository changes
 
 Call `repository_diff` with no arguments for a read-only review. It leaves the working tree and Git index untouched, including files staged independently of Ainella.

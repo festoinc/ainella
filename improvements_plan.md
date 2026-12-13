@@ -157,7 +157,7 @@ Work through one task per change. Suggested order is **1 → 2 → 7 → 3 → 4
 
 #### 9. Return actionable errors to the manager and QA agent
 
-- [ ] Implement and verify task 9.
+- [x] Implement and verify task 9.
 
 **Start in** `src/agent.ts`, `src/actions.ts`, `src/server.ts`, `src/instructions.ts` and `tests/activity.mjs`.
 

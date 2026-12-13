@@ -181,8 +181,11 @@ try {
     const { jobId } = await invoke(name, args);
     for (let i = 0; i < 100; i++) {
       const job = await invoke("job_status", { id: jobId });
-      if (job.status === "completed") return job.output;
-      assert.notEqual(job.status, "failed", job.error);
+      if (!job.shouldPoll) {
+        assert.equal(job.status, "completed", job.error || job.nextAction);
+        return job.output;
+      }
+      assert.ok(["queued", "running"].includes(job.status));
       await new Promise((r) => setTimeout(r, 150));
     }
     throw Error("Job timed out");

@@ -100,6 +100,48 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
       path: ".ainella/scenarios/" + id + ".yaml",
       content: JSON.stringify(scenario(id)),
     });
+    c.put("project", {
+      environments: { demo: { webUrl: url, networkPolicy: "restricted" } },
+    });
+    calls.push(
+      {
+        op: "navigate",
+        url: "https://other.invalid/private?token=hidden-value",
+      },
+      { op: "wait", question: "Approve this origin?" },
+    );
+    const waiting = await done(
+      (await call("test_planning", { objective: "Check origin" })).jobId,
+    );
+    expect(waiting).toMatchObject({
+      status: "waiting_for_input",
+      shouldPoll: false,
+      requiresInput: true,
+      issues: [{ code: "NETWORK_POLICY_BLOCKED", retryable: true }],
+    });
+    expect(waiting.nextAction).toContain("STOP POLLING");
+    expect(JSON.stringify(waiting)).not.toContain("hidden-value");
+    c.put("project", {
+      environments: { demo: { webUrl: url, networkPolicy: "allow-all" } },
+    });
+    calls.push(save("early"), save("early"));
+    const repeated = await done(
+      (await call("test_planning", { objective: "Plan cart" })).jobId,
+    );
+    expect(repeated).toMatchObject({
+      status: "failed",
+      shouldPoll: false,
+      problem: {
+        code: "REPEATED_FAILURE",
+        retryable: false,
+        phase: "test_planning",
+      },
+    });
+    expect(repeated.error).toContain("INVESTIGATION_REQUIRED");
+    expect(repeated.nextAction).toContain("correct its cause");
+    expect(
+      c.activity(repeated.id).some((row) => row.message === repeated.error),
+    ).toBe(true);
     for (const autoCommit of [true, false]) {
       await call("project_settings", { autoCommit });
       const ids = ["cart" + Number(autoCommit), "other" + Number(autoCommit)];
@@ -116,6 +158,15 @@ test("MCP reviews failed plans and resumes cancelled code without committing unr
         savedIds: ids,
       });
       expect(failed.error).toContain("Step limit");
+      const blocked = await done(
+        (await call("test_planning", { objective: "Another plan" })).jobId,
+      );
+      expect(blocked).toMatchObject({
+        status: "failed",
+        shouldPoll: false,
+        problem: { code: "PENDING_CHANGES", retryable: false },
+      });
+      expect(blocked.nextAction).toMatch(/repository_status.*repository_diff/);
       const { tool, arguments: args } = failed.nextCall;
       const before = await call(tool, args);
       expect(before.previews.map((x: any) => x.content)).toEqual(

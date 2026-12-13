@@ -1,3 +1,4 @@
+import { ActionError } from "./issues.ts";
 import { activityProgress } from "./progress.ts";
 import { authentication } from "./authentication.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -87,7 +88,11 @@ export function activity(id: string) {
   return db
     .prepare("select * from events where job=? order by seq")
     .all(id)
-    .map((row) => ({ ...row, detail: JSON.parse(String(row.detail || "{}")) }));
+    .map((row) => ({
+      ...row,
+      message: String(row.message),
+      detail: JSON.parse(String(row.detail || "{}")),
+    }));
 }
 export function file(p: string) {
   const f = resolve(root, p);
@@ -180,12 +185,11 @@ export async function status() {
 export async function branch() {
   const s = await status();
   if (!s) throw Error("Setup repository first");
-  if (s.changes)
-    throw Error("Review pending changes before starting another task");
+  if (s.changes) throw new ActionError("PENDING_CHANGES");
   await git("switch", "-c", "ainella/" + randomUUID());
 }
 export async function commit(selected?: string[], signal?: AbortSignal) {
-  if (get("pending") && !selected) throw Error("Review pending job first");
+  if (get("pending") && !selected) throw new ActionError("PENDING_CHANGES");
   if (!(await status())?.changes) return status();
   const paths: string[] = selected ?? get("files", []);
   if (!paths.length) throw Error("No managed files");
@@ -299,7 +303,7 @@ export async function sync() {
   if ((await git("remote", "get-url", "origin")) !== get("url"))
     throw Error("Origin changed");
 
-  if ((await status())?.changes) throw Error("Dirty checkout");
+  if ((await status())?.changes) throw new ActionError("PENDING_CHANGES");
   await remote(["fetch", "origin"]);
   const ref = "refs/remotes/origin/" + get("base");
   if (await git("for-each-ref", "--format=%(refname)", ref)) {

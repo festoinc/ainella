@@ -204,11 +204,29 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
     );
     expect(await execute("test_planning")).toMatchObject({ savedIds: [] });
     const events = c.activity("job");
-    expect(
-      events.some((e) =>
-        e.detail.diagnosis?.includes("Investigate before saving"),
-      ),
-    ).toBe(true);
+    for (const [code, path] of [
+      ["INVESTIGATION_REQUIRED", rejected.path],
+      ["PLANNING_PATH_FORBIDDEN", "tests/ui/rejected.spec.ts"],
+    ]) {
+      const row = events.find((e) => e.detail.code === code);
+      expect(row?.detail).toMatchObject({
+        phase: "test_planning",
+        retryable: true,
+        path,
+      });
+      expect(row?.message).toContain(
+        code === "INVESTIGATION_REQUIRED"
+          ? "Open the feature"
+          : "test_implementation",
+      );
+      expect(
+        prompts.some((p) =>
+          p.messages.some(
+            (m: any) => m.role === "tool" && m.content.includes(row?.message),
+          ),
+        ),
+      ).toBe(true);
+    }
     expect(
       events.filter((e) => e.detail.category === "invalid_arguments"),
     ).toHaveLength(2);
@@ -342,6 +360,11 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
       { id: "network-job", tool: "coverage_analyze", args: {} },
       AbortSignal.timeout(30000),
     );
+    expect(
+      c
+        .activity("network-job")
+        .find((e) => e.detail.code === "NETWORK_POLICY_BLOCKED")?.message,
+    ).toContain("request approval");
     expect(observed.network[0].events[0]).toMatchObject({
       method: "POST",
       origin: url,

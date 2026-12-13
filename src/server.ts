@@ -1,3 +1,4 @@
+import { ActionError, issue, explain } from "./issues.ts";
 import { jobProgress } from "./progress.ts";
 import {
   pending,
@@ -63,7 +64,9 @@ function jobStatus(j: any) {
         : {
             nextAction: j.resumedJobId
               ? "Stop polling this job. Follow resumedJobId."
-              : "Stop polling and report the outcome.",
+              : j.problem
+                ? "STOP POLLING. " + j.problem.nextAction
+                : "Stop polling and report the outcome.",
           }),
     ...j,
   };
@@ -119,7 +122,11 @@ function enqueue(tool: string, args: any) {
         j.error = j.output.error;
       }
     } catch (e) {
-      j.error = String(e);
+      if (!signal.aborted && e instanceof ActionError) {
+        j.problem = issue(e.code, tool);
+        log(j.id, explain(j.problem), { kind: "error", ...j.problem });
+      }
+      j.error = j.problem ? explain(j.problem) : String(e);
       j.status = signal.aborted ? "cancelled" : "failed";
     } finally {
       const p = pending();
@@ -209,7 +216,7 @@ async function perform(tool: string, a: any, j: any, signal: AbortSignal) {
         if (!get("files", []).length) await c.branch();
         put("draftBranch", true);
       }
-      if (pending()) throw Error("Review pending job first");
+      if (pending()) throw new ActionError("PENDING_CHANGES");
       c.write(".ainella/project.yaml", stringify(p));
       put("files", [
         ...new Set([...get("files", []), ".ainella/project.yaml"]),

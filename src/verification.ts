@@ -275,9 +275,9 @@ export class AttemptLimits {
       .replace(/:\d+:\d+/g, ":location");
     const repeated = this.lastFailure.get(operation) === key;
     this.lastFailure.set(operation, key);
-    if (repeated) return "Same " + operation + " failure twice. " + message;
+    if (repeated) return "REPEATED_FAILURE" as const;
     if (operation === "verify" && this.verified.size >= 4)
-      return "Three repair attempts exhausted. " + message;
+      return "ATTEMPT_LIMIT" as const;
   }
   succeeded(operation: string) {
     this.lastFailure.delete(operation);

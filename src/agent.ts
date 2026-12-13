@@ -1,3 +1,4 @@
+import { ActionError, issue, explain, type Issue } from "./issues.ts";
 import { verificationProgress } from "./progress.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -172,6 +173,7 @@ export async function agent(job: any, signal: AbortSignal) {
         ),
       );
     } catch (e) {
+      if (e instanceof ActionError) throw e;
       throw Error(clean(String(e)));
     }
   });
@@ -429,6 +431,12 @@ ${phaseInstructions}`;
     const readCache = new Map<string, string>();
     let terminal: Record<string, unknown> | undefined;
     let failure: Error | undefined;
+    const rejectedWrites = new Map<string, string>();
+    function record(problem: Issue) {
+      (job.issues ??= []).push(problem);
+      if (!problem.retryable) job.problem = problem;
+      return explain(problem);
+    }
     let claimed = false;
     const tools = qaTools(tool, async (a) => {
       // The SDK may dispatch parallel calls. Only one operation may affect this step.
@@ -492,9 +500,7 @@ ${phaseInstructions}`;
             if (!policy.permits(a.url, method)) {
               evidence.request(method, a.url, 0, undefined, "policy");
               if (credentialApi) throw new AuthStop(dependencyMessage, true);
-              throw Error(
-                "Blocked by network policy. Check the environment origins and allowedMethods.",
-              );
+              throw new ActionError("NETWORK_POLICY_BLOCKED");
             }
             const headers = inject(a.headers || {});
             const data = inject(a.body);
@@ -533,7 +539,7 @@ ${phaseInstructions}`;
             if (a.op === "navigate") {
               if (!policy.permits(a.url)) {
                 evidence.request("GET", a.url, 0, undefined, "policy");
-                throw Error("Outside approved environment");
+                throw new ActionError("NETWORK_POLICY_BLOCKED");
               }
               await page.goto(a.url, { waitUntil: "domcontentloaded" });
             } else if (a.op === "click") {
@@ -621,8 +627,9 @@ ${phaseInstructions}`;
             )
               throw Error("Invalid write");
             if (planning) {
-              planningPath.parse(p);
-              if (!observed) throw Error("Investigate before saving YAML");
+              if (!planningPath.safeParse(p).success)
+                throw new ActionError("PLANNING_PATH_FORBIDDEN");
+              if (!observed) throw new ActionError("INVESTIGATION_REQUIRED");
             }
             if (s && p.endsWith(".spec.ts")) {
               a.content = expandChecks(a.content, s.steps);
@@ -955,17 +962,36 @@ ${phaseInstructions}`;
         )
           evidence.signal("application");
         const report = publish();
-        const reason = timeout
-          ? "Browser action timed out."
-          : browserAction &&
-              (report || a.op === "navigate") &&
-              !(e instanceof LimitError) &&
-              !String(e).includes("Missing credential profile")
-            ? "Browser action failed. Inspect the current page and request evidence."
-            : diagnostic(String(e));
+        const problem =
+          e instanceof ActionError
+            ? issue(e.code, tool, a.path && clean(a.path))
+            : undefined;
+        let reason = problem
+          ? explain(problem)
+          : timeout
+            ? "Browser action timed out."
+            : browserAction &&
+                (report || a.op === "navigate") &&
+                !(e instanceof LimitError) &&
+                !String(e).includes("Missing credential profile")
+              ? "Browser action failed. Inspect the current page and request evidence."
+              : diagnostic(String(e));
         const exceeded =
-          e instanceof LimitError ? reason : limits.failed(a.op, reason);
-        if (exceeded) failure = Error(exceeded);
+          e instanceof LimitError
+            ? "ATTEMPT_LIMIT"
+            : limits.failed(a.op, problem?.code ?? reason);
+        const current = exceeded
+          ? issue(
+              exceeded,
+              tool,
+              a.path && clean(a.path),
+              problem
+                ? problem.code + " · " + problem.message
+                : clean(reason).slice(0, 1000),
+            )
+          : problem;
+        if (current) reason = record(current);
+        if (exceeded) failure = Error(reason);
 
         const missing = /^Error: Missing credential profile/.test(reason);
         const category = missing
@@ -973,8 +999,9 @@ ${phaseInstructions}`;
           : timedOut(reason)
             ? "timeout"
             : "execution";
-        const summary =
-          a.op === "verify"
+        const summary = current
+          ? reason
+          : a.op === "verify"
             ? reason
                 .split("\n")
                 .filter(Boolean)
@@ -983,6 +1010,7 @@ ${phaseInstructions}`;
                 .slice(0, 450)
             : reason.split("\n")[0];
         log(id, summary, {
+          ...current,
           diagnosis: reason,
           kind: "error",
           category,
@@ -1041,6 +1069,21 @@ ${phaseInstructions}`;
           if (invalid) log(id, "Retrying the tool call", { kind: "retry" });
           // The SDK replays prior tool arguments alongside the observations.
           turns = turns.map((turn) => {
+            if (turn.role === "tool" && rejectedWrites.size) {
+              return {
+                ...turn,
+                content: turn.content.map((part) => {
+                  if (part.type !== "tool-result") return part;
+                  const value = rejectedWrites.get(part.toolCallId);
+                  return value
+                    ? {
+                        ...part,
+                        output: { type: "error-text" as const, value },
+                      }
+                    : part;
+                }),
+              };
+            }
             if (turn.role !== "assistant" || typeof turn.content === "string")
               return turn;
             return {
@@ -1116,6 +1159,39 @@ ${phaseInstructions}`;
                 : calls.some((c) => !Object.hasOwn(tools, c.toolName))
                   ? "unsupported_tool"
                   : "invalid_arguments";
+          // SDK schema failures never reach execute. Replace its raw validation
+          // error (which includes file contents) in subsequent model turns.
+          if (planning && category === "invalid_arguments") {
+            for (const call of calls) {
+              if (call.toolName !== "write" || !call.invalid) continue;
+              const path = (call.input as { path?: unknown } | null)?.path;
+              if (
+                typeof path !== "string" ||
+                planningPath.safeParse(path).success
+              )
+                continue;
+              const problem = issue(
+                "PLANNING_PATH_FORBIDDEN",
+                tool,
+                clean(path),
+              );
+              if (invalid >= 3) {
+                problem.retryable = false;
+                problem.nextAction =
+                  "Review the planning request. Use test_implementation separately for saved scenario IDs.";
+              }
+              const feedback = record(problem);
+              rejectedWrites.set(call.toolCallId, feedback);
+              log(id, feedback, {
+                kind: "error",
+                category,
+                ...problem,
+                diagnosis: feedback,
+              });
+              if (!problem.retryable) failure = Error(feedback);
+              return;
+            }
+          }
           const reasons = {
             truncated: "Model output reached the token limit",
             no_call: "Model returned no tool call",

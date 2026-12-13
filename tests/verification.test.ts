@@ -27,7 +27,7 @@ test("credential guard, bounded repairs, and matching JSON reports", async () =>
     const repeat = new AttemptLimits();
     expect(repeat.failed("verify", "Timeout 1000ms")).toBeUndefined();
     repeat.succeeded("write");
-    expect(repeat.failed("verify", "Timeout 1001ms")).toMatch(/twice/);
+    expect(repeat.failed("verify", "Timeout 1001ms")).toBe("REPEATED_FAILURE");
     const result: any = {
       status: "failed",
       error: {
