@@ -714,3 +714,54 @@ test('orders-list: rows', async ({page}) => {
     }).map((i) => i.code),
   ).toContain("no-page-object");
 });
+
+test("the architect review sees a flow re-assembled from a helper's steps and a helper that sleeps", async () => {
+  const { reviewArchitecture } = await import("../src/architect.ts");
+  const helper = {
+    path: "fixtures/signIn.ts",
+    code: `export async function signInWithOtp(page, titles) {
+  const fields = fieldsOf(page)
+  await test.step(titles.challenge, async () => {
+    await fields.submit.click()
+    await expect(fields.challengeHeading).toBeVisible()
+    await expect(fields.codeField).toBeVisible()
+    await expect(fields.verifyButton).toBeDisabled()
+  })
+  await test.step(titles.code, async () => {
+    await fields.codeField.fill(otp)
+    await expect(fields.challengeHeading).toBeVisible()
+    await expect(fields.verifyButton).toBeEnabled()
+  })
+}
+async function expectNoAuthRequest(page, action) {
+  await action()
+  await page.waitForTimeout(500)
+}`,
+  };
+  const spec = `import {test, expect} from '../../fixtures/test'
+import {signInWithOtp} from '../../fixtures/signIn'
+test('orders-list: rows', async ({page}) => {
+  const {submit, challengeHeading, codeField, verifyButton} = fieldsOf(page)
+  await test.step('1. The challenge is displayed', async () => {
+    await submit.click()
+    await expect(challengeHeading).toBeVisible()
+    await expect(codeField).toBeVisible()
+    await expect(verifyButton).toBeDisabled()
+  })
+  await test.step('2. The code is entered', async () => {
+    await codeField.fill(otp)
+    await expect(challengeHeading).toBeVisible()
+    await expect(verifyButton).toBeEnabled()
+  })
+})`;
+  const codes = reviewArchitecture({
+    specPath: "tests/ui/orders-list.spec.ts",
+    source: spec,
+    files: [
+      { path: "tests/ui/orders-list.spec.ts", code: spec },
+      helper,
+    ],
+  }).map((i) => i.code);
+  expect(codes).toContain("duplication");
+  expect(codes).toContain("fixed-sleep");
+});

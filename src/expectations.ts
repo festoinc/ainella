@@ -84,8 +84,9 @@ const observeLogin = (request: import("@playwright/test").Request) => {
 page.on("request", observeLogin);
 try {
   await submit.click({ force: true });
-  await page.waitForTimeout(500);
-  expect(loginRequests).toBe(0);
+  // The click resolves after the handlers ran, so an auth request the click makes
+  // is already counted; a fixed sleep here is timing-dependent, not evidence.
+  await expect.poll(() => loginRequests, { timeout: 2000 }).toBe(0);
 } finally {
   page.off("request", observeLogin);
 }`);
@@ -97,8 +98,9 @@ const observeLogin = (request: import("@playwright/test").Request) => {
 page.on("request", observeLogin);
 try {
   await submit.click({ force: true });
-  await page.waitForTimeout(500);
-  expect(loginRequests).toBe(0);
+  // The click resolves after the handlers ran, so an auth request the click makes
+  // is already counted; a fixed sleep here is timing-dependent, not evidence.
+  await expect.poll(() => loginRequests, { timeout: 2000 }).toBe(0);
 } finally {
   page.off("request", observeLogin);
 }`);

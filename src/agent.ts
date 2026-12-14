@@ -332,7 +332,11 @@ async function runJob(
   }
   let installed = !!job.prepared;
   let attempt = 0;
-  const architected = new Set<string>();
+  // Hash of the content the architect last reviewed, so a repair that rewrites
+  // the spec is architected again instead of shipping an un-reviewed change.
+  const architected = new Map<string, string>();
+  const specHash = (path: string) =>
+    createHash("sha1").update(read(path)).digest("hex");
   const verify = async (p: string) => {
     policy.requireRunner();
     if (!p)
@@ -347,13 +351,12 @@ async function runJob(
       throw Error("Expected spec referencing scenario id");
     // Every created or changed spec is architected before it is verified: the
     // pass rewrites duplication, missing helpers/page objects, determinism and
-    // hardcoded origins. It runs once per spec per job.
+    // hardcoded origins. It runs again whenever the spec content changed.
     if (
       env.AINELLA_ARCHITECT !== "off" &&
       (changing || tool === "verify_edit") &&
-      !architected.has(p)
+      architected.get(p) !== specHash(p)
     ) {
-      architected.add(p);
       await architect({
         jobId: id,
         specPath: p,
@@ -367,7 +370,24 @@ async function runJob(
           revertWrite(id, path);
         },
         log: (message, detail) => log(id, message, detail),
+        // A rewrite may touch sibling specs; they must still satisfy the same
+        // static guards a verification applies to the spec being verified.
+        validate: (updated) => {
+          const code = new Map<string, string>(
+            updated.map((f) => [f.path, f.code] as [string, string]),
+          );
+          for (const other of search()) {
+            const path = other.implementation?.file;
+            if (!path) continue;
+            const source = code.get(path) ?? (existsSync(file(path)) ? read(path) : "");
+            if (!source) continue;
+            validateSource(source);
+            validateTitles(source, other.id, other.steps);
+            validateChecks(source, other.id, other.steps);
+          }
+        },
       }).then(() => index());
+      architected.set(p, specHash(p));
     }
     validateSource(read(p));
     validateChecks(read(p), s.id, s.steps);

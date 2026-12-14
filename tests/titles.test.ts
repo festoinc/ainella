@@ -38,7 +38,8 @@ test("step titles must match the saved expectation before a browser run", () => 
 test("a no-request expectation without an observed endpoint still asserts", () => {
   const code = checks({ action: "Submit", expected: "No login request" }, 1);
   expect(code).toContain("loginRequests");
-  expect(code).toContain("expect(loginRequests).toBe(0)");
+  expect(code).toContain("expect.poll(() => loginRequests");
+  expect(code).not.toContain("waitForTimeout");
   expect(code).not.toContain("undefined");
   const exact = checks(
     { action: "Submit", expected: "No login request", noRequestPath: "/session" },

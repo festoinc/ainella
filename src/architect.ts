@@ -24,6 +24,7 @@ export const categories = [
   "hardcoded-literal",
   "duplication",
   "evidence-assertion",
+  "fixed-sleep",
 ] as const;
 
 const transient =
@@ -110,13 +111,12 @@ function stepTitles(code: string) {
     .filter((text) => stepTitlePattern.test(text));
 }
 
-// Each test.step call with its title and normalised body, so two specs that carry
-// the same choreography can be compared as step sequences rather than as text.
-type StepCode = { title: string; body: string };
+// Each test.step call with its normalised body, so two specs or a spec and a
+// helper that carry the same choreography can be compared as step sequences.
+// The first argument may be a literal or a variable holding the scenario title.
+type StepCode = { body: string; signature: string };
 function stepCodes(code: string): StepCode[] {
   const found: StepCode[] = [];
-  const marker =
-    /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*,/g;
   const skipString = (i: number) => {
     const quote = code[i];
     i++;
@@ -124,40 +124,65 @@ function stepCodes(code: string): StepCode[] {
       i += code[i] === "\\" ? 2 : 1;
     return i;
   };
-  for (const m of code.matchAll(marker)) {
-    const title = m[1].slice(1, -1).replace(/\\(["'`])/g, "$1");
+  for (const m of code.matchAll(/test\.step\s*\(/g)) {
     let i = m.index! + m[0].length;
+    let depth = 0;
+    while (i < code.length) {
+      const ch = code[i];
+      if (/['"`]/.test(ch)) {
+        i = skipString(i) + 1;
+        continue;
+      }
+      if (ch === "(" || ch === "{" || ch === "[") depth++;
+      else if (ch === ")" || ch === "}" || ch === "]") {
+        if (depth === 0) break;
+        depth--;
+      } else if (ch === "," && depth === 0) break;
+      i++;
+    }
     while (i < code.length && code[i] !== "{")
       i = /['"`]/.test(code[i]) ? skipString(i) + 1 : i + 1;
     if (i >= code.length) continue;
     const start = i + 1;
-    let depth = 1;
-    for (i++; i < code.length && depth; i++) {
-      if (code[i] === "{") depth++;
-      else if (code[i] === "}") depth--;
+    let open = 1;
+    for (i++; i < code.length && open; i++) {
+      if (code[i] === "{") open++;
+      else if (code[i] === "}") open--;
       else if (/['"`]/.test(code[i])) i = skipString(i);
     }
     const body = code
-      .slice(start, depth ? i : i - 1)
+      .slice(start, open ? i : i - 1)
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean)
       .join("\n");
-    found.push({ title, body });
+    // Identifier-free fingerprint of the step: the ordered method names. A helper
+    // that holds the locators in a fields object still produces the same sequence
+    // as a spec that destructures them.
+    const signature = [...body.matchAll(/\.([A-Za-z_$][\w$]*)\s*\(/g)]
+      .map((x) => x[1])
+      .join(">");
+    found.push({ body, signature });
   }
   return found;
 }
 
-// The longest run of consecutive steps whose bodies appear in another spec, even
-// when the titles differ with the scenario wording. Titles are scenario data; the
-// procedure behind them is what gets extracted into one shared flow helper.
+// The longest run of consecutive steps whose bodies (or, when a helper wraps the
+// locators in a fields object, whose method sequences) match. Titles are scenario
+// data; the procedure behind them is what gets extracted into one shared helper.
 function repeatedStepRun(mine: StepCode[], other: StepCode[]) {
-  const key = (list: StepCode[], from: number, size: number) =>
-    list.slice(from, from + size).map((s) => s.body).join("\n@@\n");
+  const same = (a: StepCode, b: StepCode) =>
+    a.body === b.body ||
+    (a.signature.split(">").length >= 3 && a.signature === b.signature);
   for (let size = Math.min(mine.length, other.length); size >= 2; size--)
     for (let i = 0; i + size <= mine.length; i++)
       for (let j = 0; j + size <= other.length; j++)
-        if (key(mine, i, size) === key(other, j, size)) return size;
+        if (
+          mine
+            .slice(i, i + size)
+            .every((step, k) => same(step, other[j + k]))
+        )
+          return size;
   return 0;
 }
 
@@ -289,21 +314,32 @@ export function reviewArchitecture(input: {
     }
   }
 
-  // A sequence of steps repeated across specs is a missing composite helper, even
-  // when each title is scenario wording and only the bodies match.
+  // A sequence of steps repeated in another spec, or a spec that re-assembles a
+  // flow a fixtures/ or pages/ helper already performs, is a missing shared flow.
   const mineSteps = stepCodes(source);
   for (const other of files.filter(
-    (f) => f.path !== specPath && /^tests\/.+\.spec\.ts$/.test(f.path),
+    (f) => f.path !== specPath && /^(?:tests\/.+\.spec\.ts|fixtures\/|pages\/)/.test(f.path),
   )) {
     const size = repeatedStepRun(mineSteps, stepCodes(other.code));
     if (size >= 2) {
       add(
         "duplication",
-        `a ${size}-step procedure is duplicated in ${other.path}; extract one shared flow helper that receives the scenario's step titles`,
+        `a ${size}-step procedure is duplicated in ${other.path}; reuse that shared flow with the scenario's step titles`,
       );
       break;
     }
   }
+
+  // A fixed sleep inside a helper is timing-dependent; the generated check block
+  // observes requests instead.
+  if (
+    /^(?:fixtures|pages)\//.test(specPath) &&
+    /waitForTimeout\s*\(/.test(source)
+  )
+    add(
+      "fixed-sleep",
+      "observe the event instead of sleeping for a fixed time in a helper",
+    );
 
   // A helper the spec imports must not re-declare landmark literals the page
   // objects already own: two copies drift apart.
@@ -317,6 +353,11 @@ export function reviewArchitecture(input: {
     if (!path || path === specPath) continue;
     const helper = files.find((f) => f.path === path);
     if (!helper || /^pages\//.test(path)) continue;
+    if (/waitForTimeout\s*\(/.test(helper.code))
+      add(
+        "fixed-sleep",
+        `${helper.path} waits for a fixed time; observe the request or the rendered state instead`,
+      );
     const duplicated = [...constants(helper.code)].filter(
       ([, value]) => value.length >= 8 && ownedLiterals.has(value),
     );
@@ -378,6 +419,7 @@ export async function architect(input: {
   remove: (path: string) => void;
   log: (message: string, detail?: Record<string, unknown>) => void;
   typecheck?: (signal: AbortSignal) => Promise<void>;
+  validate?: (files: RepoFile[]) => void | Promise<void>;
 }) {
   const { jobId, specPath, files, signal, modelFor, write, remove, log } =
     input;
@@ -431,7 +473,7 @@ export async function architect(input: {
         c.env.AI_PROVIDER === "opencode-go"
           ? { "user-agent": "Ainella/1.0.0" }
           : undefined,
-      system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; when several specs carry the same sequence of steps, extract one composite flow helper that receives the scenario's step titles and call it once per spec; read the profile credentials through one helper instead of repeating the field reads; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change. The rewritten repository must compile: import every type and constant you use and never reference a helper you did not return. Keep every saved step title verbatim in the spec: either as test.step("N. <title>", ...) or as the literal passed to the shared helper that calls test.step with it, so the reporter and the step-title guard still see the exact saved text.`,
+      system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; when several specs carry the same sequence of steps, extract one composite flow helper that receives the scenario's step titles and call it once per spec; read the profile credentials through one helper instead of repeating the field reads; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change. The rewritten repository must compile: import every type and constant you use and never reference a helper you did not return. Keep every saved step title verbatim in the spec: either as test.step("N. <title>", ...) or as the literal passed to the shared helper that calls test.step with it, so the reporter and the step-title guard still see the exact saved text. A saved step whose expectation is a path or no-request check must keep its generated check code in the spec body: do not move that step into a helper. Never use waitForTimeout in a helper; observe the request or the rendered state instead.`,
       prompt: c.clean(
         JSON.stringify({
           specPath,
@@ -496,6 +538,7 @@ export async function architect(input: {
       });
       if (after.length)
         throw Error("the rewrite still fails the review: " + describeIssues(after));
+      await input.validate?.(updated);
       rejection = "";
       break;
     } catch (e) {
