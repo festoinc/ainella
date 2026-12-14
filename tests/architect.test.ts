@@ -371,3 +371,221 @@ test('orders-evidence: attaches a screenshot', async ({page}) => {
     }).map((i) => i.code),
   ).toEqual(["evidence-assertion"]);
 });
+
+test("the architect retries a rewrite that does not compile and reverts a second failure", async () => {
+  const broken = `import {test, expect} from '@playwright/test'
+import {missing} from './nowhere'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('/')
+})`;
+  const fixed = `import {test, expect} from '../../fixtures/test'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('/')
+})`;
+  const original = `import {test, expect} from '@playwright/test'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('/')
+})`;
+  const prompts: string[] = [];
+  let attempts = 0;
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    prompts.push(body);
+    attempts++;
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: "c1",
+                  type: "function",
+                  function: {
+                    name: "improve",
+                    arguments: JSON.stringify({
+                      summary: "Import the repository fixture",
+                      files: [
+                        {
+                          path: "tests/ui/login.spec.ts",
+                          content: attempts === 1 ? broken : fixed,
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2 },
+      }),
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + (server.address() as any).port;
+  for (const [key, value] of Object.entries({
+    AI_PROVIDER: "compatible",
+    AI_BASE_URL: url,
+    AI_MODEL: "mock",
+    DATA_DIR: "/tmp",
+  }))
+    vi.stubEnv(key, value);
+  try {
+    const { architect } = await import("../src/architect.ts");
+    const { model } = await import("../src/agent.ts");
+    const written: Record<string, string> = {};
+    const events: string[] = [];
+    let typechecks = 0;
+    const result = await architect({
+      jobId: "job",
+      specPath: "tests/ui/login.spec.ts",
+      files: [{ path: "tests/ui/login.spec.ts", code: original }],
+      signal: AbortSignal.timeout(15000),
+      modelFor: model,
+      write: (path, content) => {
+        written[path] = content;
+      },
+      remove: (path) => {
+        delete written[path];
+      },
+      log: (message) => events.push(message),
+      typecheck: async () => {
+        if (typechecks++ === 0)
+          throw new Error(
+            "tests/ui/login.spec.ts(2,1): error TS2307: Cannot find module './nowhere'.",
+          );
+      },
+    });
+    expect(result.improved).toBe(true);
+    expect(attempts).toBe(2);
+    expect(written["tests/ui/login.spec.ts"]).toContain("fixtures/test");
+    expect(prompts[1]).toContain("rejection");
+    expect(prompts[1]).toContain("Cannot find module");
+    expect(prompts[1]).toContain("rejected");
+    expect(events).toContain(
+      "Architect improvement rejected; retrying with the reason",
+    );
+    expect(events).toContain("Architect improved the test");
+
+    // Two failures in a row leave the repository exactly as it was.
+    attempts = 0;
+    typechecks = 0;
+    const again = await architect({
+      jobId: "job",
+      specPath: "tests/ui/login.spec.ts",
+      files: [{ path: "tests/ui/login.spec.ts", code: original }],
+      signal: AbortSignal.timeout(15000),
+      modelFor: model,
+      write: (path, content) => {
+        written[path] = content;
+      },
+      remove: (path) => {
+        delete written[path];
+      },
+      log: () => {},
+      typecheck: async () => {
+        throw new Error("tests/ui/login.spec.ts(2,1): error TS2307: Cannot find module './nowhere'.");
+      },
+    });
+    expect(again.improved).toBe(false);
+    expect(attempts).toBe(2);
+    expect(written["tests/ui/login.spec.ts"]).toBe(original);
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+}, 60000);
+
+test("the architect rejects a rewrite that moves step titles out of the spec", async () => {
+  const original = `import {test, expect} from '../../fixtures/test'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('https://example.test/')
+  await test.step('1. The form is empty', async () => {
+    await expect(page.getByRole('textbox', {name: 'Email'})).toHaveValue('')
+  })
+})`;
+  const moved = `import {test, expect} from '../../fixtures/test'
+const STEP_TITLES = {emptyForm: '1. The form is empty'}
+test('login-success: signs in', async ({page}) => {
+  await page.goto('/')
+  await runEmptyFormStep(page, STEP_TITLES.emptyForm)
+})`;
+  const prompts: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    prompts.push(body);
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: "c1",
+                  type: "function",
+                  function: {
+                    name: "improve",
+                    arguments: JSON.stringify({
+                      summary: "Extract the step body",
+                      files: [{ path: "tests/ui/login.spec.ts", content: moved }],
+                    }),
+                  },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2 },
+      }),
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + (server.address() as any).port;
+  for (const [key, value] of Object.entries({
+    AI_PROVIDER: "compatible",
+    AI_BASE_URL: url,
+    AI_MODEL: "mock",
+    DATA_DIR: "/tmp",
+  }))
+    vi.stubEnv(key, value);
+  try {
+    const { architect } = await import("../src/architect.ts");
+    const { model } = await import("../src/agent.ts");
+    const written: Record<string, string> = {};
+    const result = await architect({
+      jobId: "job",
+      specPath: "tests/ui/login.spec.ts",
+      files: [{ path: "tests/ui/login.spec.ts", code: original }],
+      signal: AbortSignal.timeout(15000),
+      modelFor: model,
+      write: (path, content) => {
+        written[path] = content;
+      },
+      remove: (path) => {
+        delete written[path];
+      },
+      log: () => {},
+      typecheck: async () => {},
+    });
+    expect(result.improved).toBe(false);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("moved step titles");
+    expect(written["tests/ui/login.spec.ts"]).toBe(original);
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+}, 60000);

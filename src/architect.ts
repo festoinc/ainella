@@ -290,6 +290,7 @@ export async function architect(input: {
   write: (path: string, content: string) => void;
   remove: (path: string) => void;
   log: (message: string, detail?: Record<string, unknown>) => void;
+  typecheck?: (signal: AbortSignal) => Promise<void>;
 }) {
   const { jobId, specPath, files, signal, modelFor, write, remove, log } =
     input;
@@ -302,72 +303,129 @@ export async function architect(input: {
   });
   signal.throwIfAborted();
 
-  const result = await generateText({
-    model: modelFor(jobId),
-    abortSignal: signal,
-    toolChoice: { type: "tool", toolName: "improve" },
-    headers:
-      c.env.AI_PROVIDER === "opencode-go"
-        ? { "user-agent": "Ainella/1.0.0" }
-        : undefined,
-    system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change.`,
-    prompt: c.clean(
-      JSON.stringify({
-        specPath,
-        issues: before,
-        files: files.map((f) => ({ path: f.path, code: f.code })),
-      }),
-    ),
-    tools: {
-      improve: tool({
-        description: "Write the improved files",
-        inputSchema: z.strictObject({
-          summary: z.string(),
-          files: z.array(
-            z.strictObject({ path: z.string(), content: z.string() }),
-          ),
-        }),
-      }),
-    },
-  });
-  const call = result.toolCalls[0];
-  if (!call || result.toolCalls.length !== 1 || call.invalid)
-    throw Error(
-      "Architecture review failed: the model returned no improvement. " + describeIssues(before),
-    );
-  const changes = call.input as {
+  // The repository must still compile: an improvement that breaks a sibling spec
+  // blocks every later job because verification runs tsc over the whole repo.
+  const typecheck =
+    input.typecheck ??
+    (async (abort: AbortSignal) => {
+      const tsc = c.root + "/node_modules/.bin/tsc";
+      if (!existsSync(tsc)) return;
+      await c.run(tsc, ["--noEmit"], abort);
+    });
+  const originals = new Map(files.map((f) => [f.path, f.code]));
+  const revert = (written: { path: string; content: string }[]) => {
+    for (const file of written) {
+      const previous = originals.get(file.path);
+      if (previous === undefined) remove(file.path);
+      else write(file.path, previous);
+    }
+  };
+
+  // The reporter matches step titles by exact text inside the test declaration,
+  // so a rewrite that passes titles into a helper is rejected after the architect.
+  const titles = (code: string) =>
+    [
+      ...code.matchAll(
+        /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
+      ),
+    ].map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1"));
+  const stepTitles = titles(source);
+  type Changes = {
     summary: string;
     files: { path: string; content: string }[];
   };
-  if (!changes.files.some((f) => f.path === specPath))
-    throw Error(
-      "Architecture review failed: the improvement did not update " + specPath + ". " + before.map((i) => i.code).join(", "),
-    );
-  const originals = new Map(files.map((f) => [f.path, f.code]));
-  for (const file of changes.files) {
-    if (!editable(file.path))
-      throw Error("Architecture review cannot write " + file.path);
-    write(file.path, file.content);
-  }
-  // The repository must still compile: an improvement that breaks a sibling spec
-  // blocks every later job because verification runs tsc over the whole repo.
-  const tsc = c.root + "/node_modules/.bin/tsc";
-  if (existsSync(tsc))
-    try {
-      await c.run(tsc, ["--noEmit"], signal);
-    } catch (e) {
-      for (const file of changes.files) {
-        const before = originals.get(file.path);
-        if (before === undefined) remove(file.path);
-        else write(file.path, before);
-      }
-      log("Architect improvement reverted: TypeScript failed", {
-        kind: "error",
-        category: "architecture",
-        message: String(e).slice(0, 600),
-      });
-      return { improved: false, issues: before };
+  let changes: Changes | undefined;
+  let rejected: { path: string; content: string }[] | undefined;
+  let rejection = "";
+  // A rewrite that does not compile is usually one bad draw rather than a bad
+  // instruction: show the model its own rejected files and the compiler error and
+  // let it correct itself once before giving up.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const result = await generateText({
+      model: modelFor(jobId),
+      abortSignal: signal,
+      toolChoice: { type: "tool", toolName: "improve" },
+      headers:
+        c.env.AI_PROVIDER === "opencode-go"
+          ? { "user-agent": "Ainella/1.0.0" }
+          : undefined,
+      system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change. The rewritten repository must compile: import every type and constant you use and never reference a helper you did not return. Keep every test.step("N. <title>", ...) call literally in the test declaration with its saved title text: the reporter matches those titles in the spec body, so never move them into a helper.`,
+      prompt: c.clean(
+        JSON.stringify({
+          specPath,
+          issues: before,
+          files: files.map((f) => ({ path: f.path, code: f.code })),
+          ...(rejected ? { rejected, rejection } : {}),
+        }),
+      ),
+      tools: {
+        improve: tool({
+          description: "Write the improved files",
+          inputSchema: z.strictObject({
+            summary: z.string(),
+            files: z.array(
+              z.strictObject({ path: z.string(), content: z.string() }),
+            ),
+          }),
+        }),
+      },
+    });
+    const attemptResult: Changes = (() => {
+      const call = result.toolCalls[0];
+      if (!call || result.toolCalls.length !== 1 || call.invalid)
+        throw Error(
+          "Architecture review failed: the model returned no improvement. " +
+            describeIssues(before),
+        );
+      return call.input as Changes;
+    })();
+    changes = attemptResult;
+    if (!changes.files.some((f) => f.path === specPath))
+      throw Error(
+        "Architecture review failed: the improvement did not update " + specPath + ". " + before.map((i) => i.code).join(", "),
+      );
+    for (const file of changes.files) {
+      if (!editable(file.path))
+        throw Error("Architecture review cannot write " + file.path);
+      write(file.path, file.content);
     }
+    try {
+      await typecheck(signal);
+      const rewritten =
+        changes.files.find((f) => f.path === specPath)?.content ?? "";
+      const kept = new Set(titles(rewritten));
+      const lost = stepTitles.filter((t) => !kept.has(t));
+      if (lost.length)
+        throw Error(
+          "the rewrite moved step titles out of the spec (" +
+            lost.slice(0, 2).join(" | ") +
+            '); keep every test.step("N. <title>") call literally in the test declaration',
+        );
+      rejection = "";
+      break;
+    } catch (e) {
+      rejection = String(e).slice(0, 1200);
+      revert(changes.files);
+      if (attempt === 2) {
+        log("Architect improvement reverted: the rewrite was rejected", {
+          kind: "error",
+          category: "architecture",
+          message: rejection.slice(0, 600),
+        });
+        return { improved: false, issues: before };
+      }
+      log("Architect improvement rejected; retrying with the reason", {
+        kind: "architecture",
+        message: rejection.slice(0, 600),
+      });
+      rejected = changes.files;
+    }
+  }
+  if (!changes)
+    throw Error(
+      "Architecture review failed: the model returned no improvement. " +
+        describeIssues(before),
+    );
   log("Architect improved the test", {
     kind: "architecture",
     summary: changes.summary,
