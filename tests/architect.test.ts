@@ -503,7 +503,7 @@ test('login-success: signs in', async ({page}) => {
   }
 }, 60000);
 
-test("the architect rejects a rewrite that moves step titles out of the spec", async () => {
+test("the architect keeps saved step titles that move into a shared helper and rejects a rewrite that drops them", async () => {
   const original = `import {test, expect} from '../../fixtures/test'
 test('login-success: signs in', async ({page}) => {
   await page.goto('https://example.test/')
@@ -517,6 +517,12 @@ test('login-success: signs in', async ({page}) => {
   await page.goto('/')
   await runEmptyFormStep(page, STEP_TITLES.emptyForm)
 })`;
+  const dropped = `import {test, expect} from '../../fixtures/test'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('/')
+  await runEmptyFormStep(page)
+})`;
+  let content = moved;
   const prompts: string[] = [];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -539,7 +545,7 @@ test('login-success: signs in', async ({page}) => {
                     name: "improve",
                     arguments: JSON.stringify({
                       summary: "Extract the step body",
-                      files: [{ path: "tests/ui/login.spec.ts", content: moved }],
+                      files: [{ path: "tests/ui/login.spec.ts", content }],
                     }),
                   },
                 },
@@ -565,27 +571,97 @@ test('login-success: signs in', async ({page}) => {
     const { architect } = await import("../src/architect.ts");
     const { model } = await import("../src/agent.ts");
     const written: Record<string, string> = {};
-    const result = await architect({
-      jobId: "job",
-      specPath: "tests/ui/login.spec.ts",
-      files: [{ path: "tests/ui/login.spec.ts", code: original }],
-      signal: AbortSignal.timeout(15000),
-      modelFor: model,
-      write: (path, content) => {
-        written[path] = content;
-      },
-      remove: (path) => {
-        delete written[path];
-      },
-      log: () => {},
-      typecheck: async () => {},
-    });
-    expect(result.improved).toBe(false);
+    const run = () =>
+      architect({
+        jobId: "job",
+        specPath: "tests/ui/login.spec.ts",
+        files: [{ path: "tests/ui/login.spec.ts", code: original }],
+        signal: AbortSignal.timeout(15000),
+        modelFor: model,
+        write: (path, value) => {
+          written[path] = value;
+        },
+        remove: (path) => {
+          delete written[path];
+        },
+        log: () => {},
+        typecheck: async () => {},
+      });
+
+    // The saved title survives as the literal the helper is called with.
+    const kept = await run();
+    expect(kept.improved).toBe(true);
+    expect(written["tests/ui/login.spec.ts"]).toContain("STEP_TITLES");
+
+    // A rewrite that removes the saved text is rejected and reverted.
+    content = dropped;
+    prompts.length = 0;
+    delete written["tests/ui/login.spec.ts"];
+    const lost = await run();
+    expect(lost.improved).toBe(false);
     expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain("moved step titles");
+    expect(prompts[1]).toContain("dropped saved step titles");
     expect(written["tests/ui/login.spec.ts"]).toBe(original);
   } finally {
     vi.unstubAllEnvs();
     server.close();
   }
 }, 60000);
+
+test("the architect review flags a step procedure copied into another spec with different titles", async () => {
+  const { reviewArchitecture } = await import("../src/architect.ts");
+  const first = `import {test, expect} from '../../fixtures/test'
+test('orders-list: rows', async ({page}) => {
+  await test.step('1. The form is shown', async () => {
+    await openForm(page)
+  })
+  await test.step('2. The name is typed', async () => {
+    await typeName(page, 'Ada')
+  })
+  await test.step('3. The list is loaded', async () => {
+    await expect(page.getByRole('row')).not.toHaveCount(0)
+  })
+})`;
+  const second = `import {test, expect} from '../../fixtures/test'
+test('orders-edit: saves', async ({page}) => {
+  await test.step('1. The form is displayed', async () => {
+    await openForm(page)
+  })
+  await test.step('2. The name is entered', async () => {
+    await typeName(page, 'Ada')
+  })
+  await test.step('3. The saved banner appears', async () => {
+    await expect(page.getByText('Saved')).toBeVisible()
+  })
+})`;
+  const codes = reviewArchitecture({
+    specPath: "tests/ui/orders-list.spec.ts",
+    source: first,
+    files: [
+      { path: "tests/ui/orders-list.spec.ts", code: first },
+      { path: "tests/ui/orders-edit.spec.ts", code: second },
+    ],
+  }).map((i) => i.code);
+  expect(codes).toContain("duplication");
+
+  // Distinct procedures stay unflagged.
+  const other = `import {test, expect} from '../../fixtures/test'
+test('orders-edit: saves', async ({page}) => {
+  await test.step('1. The form is displayed', async () => {
+    await openForm(page)
+  })
+  await test.step('2. The list is loaded', async () => {
+    await expect(page.getByRole('row')).not.toHaveCount(0)
+  })
+})`;
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders-list.spec.ts",
+      source: first,
+      files: [
+        { path: "tests/ui/orders-list.spec.ts", code: first },
+        { path: "tests/ui/orders-edit.spec.ts", code: other },
+      ],
+    }).map((i) => i.code),
+  ).not.toContain("duplication");
+});

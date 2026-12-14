@@ -90,6 +90,69 @@ function resolveImport(fromPath: string, specifier: string) {
   return parts.join("/") + ".ts";
 }
 
+// Every literal that is shaped like a saved scenario step title ("N. <expected>").
+// A shared helper may own the test.step call, so the title text only has to appear
+// verbatim in the spec: as the test.step argument or as the literal passed to it.
+const stepTitlePattern = /^\d+\.\s/;
+function stepTitles(code: string) {
+  return [
+    ...code.matchAll(/(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g),
+  ]
+    .map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1"))
+    .filter((text) => stepTitlePattern.test(text));
+}
+
+// Each test.step call with its title and normalised body, so two specs that carry
+// the same choreography can be compared as step sequences rather than as text.
+type StepCode = { title: string; body: string };
+function stepCodes(code: string): StepCode[] {
+  const found: StepCode[] = [];
+  const marker =
+    /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*,/g;
+  const skipString = (i: number) => {
+    const quote = code[i];
+    i++;
+    while (i < code.length && code[i] !== quote)
+      i += code[i] === "\\" ? 2 : 1;
+    return i;
+  };
+  for (const m of code.matchAll(marker)) {
+    const title = m[1].slice(1, -1).replace(/\\(["'`])/g, "$1");
+    let i = m.index! + m[0].length;
+    while (i < code.length && code[i] !== "{")
+      i = /['"`]/.test(code[i]) ? skipString(i) + 1 : i + 1;
+    if (i >= code.length) continue;
+    const start = i + 1;
+    let depth = 1;
+    for (i++; i < code.length && depth; i++) {
+      if (code[i] === "{") depth++;
+      else if (code[i] === "}") depth--;
+      else if (/['"`]/.test(code[i])) i = skipString(i);
+    }
+    const body = code
+      .slice(start, depth ? i : i - 1)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join("\n");
+    found.push({ title, body });
+  }
+  return found;
+}
+
+// The longest run of consecutive steps whose bodies appear in another spec, even
+// when the titles differ with the scenario wording. Titles are scenario data; the
+// procedure behind them is what gets extracted into one shared flow helper.
+function repeatedStepRun(mine: StepCode[], other: StepCode[]) {
+  const key = (list: StepCode[], from: number, size: number) =>
+    list.slice(from, from + size).map((s) => s.body).join("\n@@\n");
+  for (let size = Math.min(mine.length, other.length); size >= 2; size--)
+    for (let i = 0; i + size <= mine.length; i++)
+      for (let j = 0; j + size <= other.length; j++)
+        if (key(mine, i, size) === key(other, j, size)) return size;
+  return 0;
+}
+
 // Pure review: no model call, no writes. Cheap enough to run on every spec.
 export function reviewArchitecture(input: {
   specPath: string;
@@ -218,6 +281,22 @@ export function reviewArchitecture(input: {
     }
   }
 
+  // A sequence of steps repeated across specs is a missing composite helper, even
+  // when each title is scenario wording and only the bodies match.
+  const mineSteps = stepCodes(source);
+  for (const other of files.filter(
+    (f) => f.path !== specPath && /^tests\/.+\.spec\.ts$/.test(f.path),
+  )) {
+    const size = repeatedStepRun(mineSteps, stepCodes(other.code));
+    if (size >= 2) {
+      add(
+        "duplication",
+        `a ${size}-step procedure is duplicated in ${other.path}; extract one shared flow helper that receives the scenario's step titles`,
+      );
+      break;
+    }
+  }
+
   // A helper the spec imports must not re-declare landmark literals the page
   // objects already own: two copies drift apart.
   const ownedLiterals = new Set(
@@ -321,15 +400,10 @@ export async function architect(input: {
     }
   };
 
-  // The reporter matches step titles by exact text inside the test declaration,
-  // so a rewrite that passes titles into a helper is rejected after the architect.
-  const titles = (code: string) =>
-    [
-      ...code.matchAll(
-        /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
-      ),
-    ].map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1"));
-  const stepTitles = titles(source);
+  // The reporter matches step titles by exact text, and a shared helper may own
+  // the test.step call, so the saved literals must survive the rewrite anywhere in
+  // the spec.
+  const savedTitles = stepTitles(source);
   type Changes = {
     summary: string;
     files: { path: string; content: string }[];
@@ -337,9 +411,9 @@ export async function architect(input: {
   let changes: Changes | undefined;
   let rejected: { path: string; content: string }[] | undefined;
   let rejection = "";
-  // A rewrite that does not compile is usually one bad draw rather than a bad
-  // instruction: show the model its own rejected files and the compiler error and
-  // let it correct itself once before giving up.
+  // A rewrite that does not compile, loses a saved step title or still fails the
+  // review is usually one bad draw rather than a bad instruction: show the model
+  // its own rejected files and the reason, and let it correct itself once.
   for (let attempt = 1; attempt <= 2; attempt++) {
     const result = await generateText({
       model: modelFor(jobId),
@@ -349,7 +423,7 @@ export async function architect(input: {
         c.env.AI_PROVIDER === "opencode-go"
           ? { "user-agent": "Ainella/1.0.0" }
           : undefined,
-      system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change. The rewritten repository must compile: import every type and constant you use and never reference a helper you did not return. Keep every test.step("N. <title>", ...) call literally in the test declaration with its saved title text: the reporter matches those titles in the spec body, so never move them into a helper.`,
+      system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; when several specs carry the same sequence of steps, extract one composite flow helper that receives the scenario's step titles and call it once per spec; read the profile credentials through one helper instead of repeating the field reads; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change. The rewritten repository must compile: import every type and constant you use and never reference a helper you did not return. Keep every saved step title verbatim in the spec: either as test.step("N. <title>", ...) or as the literal passed to the shared helper that calls test.step with it, so the reporter and the step-title guard still see the exact saved text.`,
       prompt: c.clean(
         JSON.stringify({
           specPath,
@@ -384,7 +458,8 @@ export async function architect(input: {
       throw Error(
         "Architecture review failed: the improvement did not update " + specPath + ". " + before.map((i) => i.code).join(", "),
       );
-    for (const file of changes.files) {
+    const attemptFiles = changes.files;
+    for (const file of attemptFiles) {
       if (!editable(file.path))
         throw Error("Architecture review cannot write " + file.path);
       write(file.path, file.content);
@@ -392,20 +467,32 @@ export async function architect(input: {
     try {
       await typecheck(signal);
       const rewritten =
-        changes.files.find((f) => f.path === specPath)?.content ?? "";
-      const kept = new Set(titles(rewritten));
-      const lost = stepTitles.filter((t) => !kept.has(t));
+        attemptFiles.find((f) => f.path === specPath)?.content ?? "";
+      const kept = new Set(stepTitles(rewritten));
+      const lost = savedTitles.filter((t) => !kept.has(t));
       if (lost.length)
         throw Error(
-          "the rewrite moved step titles out of the spec (" +
+          "the rewrite dropped saved step titles (" +
             lost.slice(0, 2).join(" | ") +
-            '); keep every test.step("N. <title>") call literally in the test declaration',
+            "); keep each saved title verbatim in the spec, as a test.step title or as the literal passed to the shared helper",
         );
+      const updated: RepoFile[] = files
+        .filter((f) => !attemptFiles.some((x) => x.path === f.path))
+        .concat(
+          attemptFiles.map((f) => ({ path: f.path, code: f.content })),
+        );
+      const after = reviewArchitecture({
+        specPath,
+        source: rewritten,
+        files: updated,
+      });
+      if (after.length)
+        throw Error("the rewrite still fails the review: " + describeIssues(after));
       rejection = "";
       break;
     } catch (e) {
       rejection = String(e).slice(0, 1200);
-      revert(changes.files);
+      revert(attemptFiles);
       if (attempt === 2) {
         log("Architect improvement reverted: the rewrite was rejected", {
           kind: "error",
@@ -418,7 +505,7 @@ export async function architect(input: {
         kind: "architecture",
         message: rejection.slice(0, 600),
       });
-      rejected = changes.files;
+      rejected = attemptFiles;
     }
   }
   if (!changes)
@@ -432,20 +519,5 @@ export async function architect(input: {
     files: changes.files.map((f) => f.path),
     resolved: before.map((i) => i.code),
   });
-
-  const updated: RepoFile[] = files
-    .filter((f) => !changes.files.some((x) => x.path === f.path))
-    .concat(
-      changes.files.map((f) => ({ path: f.path, code: f.content })),
-    );
-  const after = reviewArchitecture({
-    specPath,
-    source: changes.files.find((f) => f.path === specPath)!.content,
-    files: updated,
-  });
-  if (after.length)
-    throw Error(
-      "Architecture review failed after improvement: " + describeIssues(after),
-    );
   return { improved: true, issues: before };
 }

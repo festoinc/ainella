@@ -142,12 +142,18 @@ export function validateChecks(source: string, id: string, steps: Step[]) {
 export function validateTitles(source: string, id: string, steps: Step[]) {
   const { start, end } = locate(source, id);
   const body = source.slice(start, end);
+  // The reporter matches step annotations by exact title. A shared helper may own
+  // the test.step call (the architect extracts composite flows), so the saved text
+  // only has to appear verbatim in the spec: as the test.step title or as the
+  // literal the helper is called with.
   const titles = new Set(
     [
       ...body.matchAll(
-        /test\.step\(\s*(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
+        /(`[^`$]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
       ),
-    ].map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1")),
+    ]
+      .map((m) => m[1].slice(1, -1).replace(/\\(["'`])/g, "$1"))
+      .filter((text) => /^\d+\.\s/.test(text)),
   );
   const missing = steps.flatMap((step, i) =>
     step.expected && !titles.has(i + 1 + ". " + step.expected) ? [i + 1] : [],
@@ -156,7 +162,7 @@ export function validateTitles(source: string, id: string, steps: Step[]) {
     throw Error(
       'Step title must match the saved expectation exactly for step ' +
         missing.join(", ") +
-        ': use test.step("N. <expected>") with the saved text, including quoted landmark text.',
+        ': put the saved text verbatim in the spec, as test.step("N. <expected>") or as the literal passed to the shared helper, including quoted landmark text.',
     );
 }
 

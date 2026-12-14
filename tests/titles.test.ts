@@ -19,6 +19,20 @@ test("step titles must match the saved expectation before a browser run", () => 
   expect(() => validateTitles(drifted, "login-success", steps)).toThrow(
     /step 2.*saved text/,
   );
+
+  // A shared helper may own the test.step calls: the saved text only has to
+  // appear verbatim in the spec, as the literal the helper is called with.
+  const viaHelper = `test('login-success', async ({page}) => {
+  await signInWithVerification(page, {
+    form: "1. Welcome back!",
+    dashboard: "2. Dashboard",
+  });
+});`;
+  expect(() => validateTitles(viaHelper, "login-success", steps)).not.toThrow();
+  const helperDrift = viaHelper.replace("2. Dashboard", "2. Lands on it");
+  expect(() => validateTitles(helperDrift, "login-success", steps)).toThrow(
+    /step 2.*saved text/,
+  );
 });
 
 test("a no-request expectation without an observed endpoint still asserts", () => {
