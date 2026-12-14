@@ -665,3 +665,52 @@ test('orders-edit: saves', async ({page}) => {
     }).map((i) => i.code),
   ).not.toContain("duplication");
 });
+
+test("the architect review compares locators with their scope", async () => {
+  const { reviewArchitecture } = await import("../src/architect.ts");
+  const pageObject = {
+    path: "pages/orders.page.ts",
+    code: `export class OrdersPage {
+  constructor(private readonly page: Page) {}
+  get logo() {
+    return this.page.getByRole('img', {name: 'Logo', exact: true})
+  }
+  reservationRow(status: string) {
+    return this.page.getByRole('row').filter({has: this.page.getByRole('cell', {name: status, exact: true})})
+  }
+}`,
+  };
+  const scoped = `import {test, expect} from '../../fixtures/test'
+import {OrdersPage} from '../../pages/orders.page'
+test('orders-list: rows', async ({page}) => {
+  const ordersPage = new OrdersPage(page)
+  const row = ordersPage.reservationRow('Active')
+  await expect(row.getByRole('img', {name: 'Logo', exact: true})).toBeVisible()
+})`;
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders-list.spec.ts",
+      source: scoped,
+      files: [
+        { path: "tests/ui/orders-list.spec.ts", code: scoped },
+        pageObject,
+      ],
+    }).map((i) => i.code),
+  ).not.toContain("no-page-object");
+
+  // The same page-level locator rebuilt inline is still debt.
+  const inline = scoped.replace(
+    "await expect(row.getByRole('img', {name: 'Logo', exact: true})).toBeVisible()",
+    "await expect(page.getByRole('img', {name: 'Logo', exact: true})).toBeVisible()",
+  );
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders-list.spec.ts",
+      source: inline,
+      files: [
+        { path: "tests/ui/orders-list.spec.ts", code: inline },
+        pageObject,
+      ],
+    }).map((i) => i.code),
+  ).toContain("no-page-object");
+});

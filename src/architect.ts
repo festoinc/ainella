@@ -44,10 +44,18 @@ function constants(code: string) {
 
 // Every getBy* locator call with its balanced argument list, normalised so that
 // the same locator compares equal across quote styles and constant indirection.
+// The receiver is part of the identity: a page-level getByRole('img') and a
+// row-scoped row.getByRole('img') are different locators.
 function locators(code: string) {
   const consts = constants(code);
   const found: string[] = [];
   for (const m of code.matchAll(/\.(getBy[A-Z]\w*)\s*\(/g)) {
+    const receiver =
+      code
+        .slice(0, m.index!)
+        .match(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\[[^\]]*\])?)\s*$/) ??
+      [];
+    const scope = /^(?:this\.)?page$/.test(receiver[1] ?? "") ? "page" : "locator";
     let i = m.index! + m[0].length;
     const start = i;
     let depth = 1;
@@ -73,7 +81,7 @@ function locators(code: string) {
             ),
       )
       .join("");
-    found.push(`${m[1]}(${substituted.replace(/\s+/g, "")})`);
+    found.push(`${scope}|${m[1]}(${substituted.replace(/\s+/g, "")})`);
   }
   return found;
 }
