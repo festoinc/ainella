@@ -4,13 +4,13 @@ import { createServer } from "node:http";
 const cleanSpec = `import {test, expect} from '../../fixtures/test'
 test('login-success: signs in', async ({page}) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', {name: 'Welcome back!'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Sign in to continue'})).toBeVisible()
 })`;
 
 const duplicatedSpec = `import {test, expect} from '../../fixtures/test'
 test('login-success: signs in', async ({page}) => {
   const password = process.env.QA_PASSWORD
-  await page.getByLabel('Password').fill(password!)
+  await page.getByLabel('Secret').fill(password!)
   await expect(page.getByText('Dashboard')).toBeVisible()
 })`;
 
@@ -18,7 +18,7 @@ test("the architect review is pure and catches architectural drift", async () =>
   const { reviewArchitecture } = await import("../src/architect.ts");
   const helper = {
     path: "fixtures/signIn.ts",
-    code: "export async function signIn(page) { await page.getByLabel('Password').fill(process.env.QA_PASSWORD!) }",
+    code: "export async function signIn(page) { await page.getByLabel('Secret').fill(process.env.QA_PASSWORD!) }",
   };
 
   expect(
@@ -98,7 +98,7 @@ test('login-success: signs in', async ({page}) => {
 export async function signIn(page: Page) {
   const password = process.env.QA_PASSWORD
   if (!password) throw new Error('Missing QA_PASSWORD')
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel('Secret').fill(password)
 }`;
   const server = createServer(async (req, res) => {
     for await (const part of req) void part;
@@ -182,18 +182,18 @@ export async function signIn(page: Page) {
 test("the architect review flags page-object bypass, duplication and hardcoded ids", async () => {
   const { reviewArchitecture } = await import("../src/architect.ts");
   const pageObject = {
-    path: "pages/reservations.page.ts",
-    code: "import type { Page } from '@playwright/test'\nexport class ReservationsPage { constructor(private p: Page) {} }",
+    path: "pages/orders.page.ts",
+    code: "import type { Page } from '@playwright/test'\nexport class OrdersPage { constructor(private p: Page) {} }",
   };
   const inline = `import {test, expect} from '../../fixtures/test'
-test('reservations-list: rows', async ({page}) => {
-  await expect(page.getByRole('heading', {name: 'Reservations'})).toBeVisible()
+test('orders-list: rows', async ({page}) => {
+  await expect(page.getByRole('heading', {name: 'Orders'})).toBeVisible()
   await expect(page.getByRole('textbox', {name: 'Search'})).toBeVisible()
   await expect(page.getByRole('button', {name: 'Search'})).toBeVisible()
   await expect(page.getByRole('combobox')).toBeVisible()
   await expect(page.getByRole('row').first()).toBeVisible()
-  await expect(page.getByText('1195562311')).toBeVisible()
-  await expect(page.getByText('Desert Oasis Resort')).toBeVisible()
+  await expect(page.getByText('4820193')).toBeVisible()
+  await expect(page.getByText('Acme Suites')).toBeVisible()
 })`;
   const codes = reviewArchitecture({
     specPath: "tests/ui/reservations.spec.ts",
@@ -205,7 +205,7 @@ test('reservations-list: rows', async ({page}) => {
   expect(codes).toContain("hardcoded-literal");
 
   // The same body copied into a second spec is the missing-helper case.
-  const shared = inline.replace("reservations-list: rows", "second: rows");
+  const shared = inline.replace("orders-list: rows", "second: rows");
   expect(
     reviewArchitecture({
       specPath: "tests/ui/second.spec.ts",
@@ -217,4 +217,157 @@ test('reservations-list: rows', async ({page}) => {
       ],
     }).map((i) => i.code),
   ).toContain("duplication");
+});
+
+test("the architect review catches a bypassed page object, a copied pre-state block and evidence assertions", async () => {
+  const { reviewArchitecture } = await import("../src/architect.ts");
+  const signInPage = {
+    path: "pages/sign-in.page.ts",
+    code: `import {expect} from '../fixtures/test'
+import type {Locator, Page} from '../fixtures/test'
+
+const SIGN_IN_HEADING = 'Sign in to continue'
+const DASHBOARD_GREETING = 'Signed in as demo user'
+
+export class SignInPage {
+  constructor(private readonly page: Page) {}
+  get heading(): Locator {
+    return this.page.getByRole('heading', {name: SIGN_IN_HEADING})
+  }
+  get dashboardGreeting(): Locator {
+    return this.page.getByText(DASHBOARD_GREETING, {exact: true})
+  }
+  get loginField(): Locator {
+    return this.page.getByRole('textbox', {name: 'Email', exact: true})
+  }
+  get passwordField(): Locator {
+    return this.page.getByRole('textbox', {name: 'Secret', exact: true})
+  }
+  get loginButton(): Locator {
+    return this.page.getByRole('button', {name: 'Submit', exact: true})
+  }
+}`,
+  };
+  const ordersPage = {
+    path: "pages/orders.page.ts",
+    code: `const NAV_LABEL = 'Orders Manage'
+
+export class OrdersPage {
+  constructor(private readonly page: Page) {}
+  get navLink() {
+    return this.page.getByRole('link', {name: NAV_LABEL, exact: true})
+  }
+  get heading() {
+    return this.page.getByRole('heading', {name: 'Orders', exact: true})
+  }
+}`,
+  };
+
+  // The spec imports one page object but rebuilds the screen another one owns.
+  // A step whose prose mentions "loading" is not a transient assertion by itself.
+  const ordersSpec = `import {test, expect} from '../../fixtures/test'
+import type {SignInPage} from '../../pages/sign-in.page'
+test('orders-list: rows', async ({page}) => {
+  await test.step('2. The list finished loading and shows the heading.', async () => {
+    await page.getByRole('link', {name: 'Orders Manage', exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'Orders', exact: true})).toBeVisible()
+  })
+})`;
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders.spec.ts",
+      source: ordersSpec,
+      files: [
+        { path: "tests/ui/orders.spec.ts", code: ordersSpec },
+        signInPage,
+        ordersPage,
+      ],
+    }).map((i) => i.detail),
+  ).toHaveLength(1);
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders.spec.ts",
+      source: ordersSpec,
+      files: [
+        { path: "tests/ui/orders.spec.ts", code: ordersSpec },
+        signInPage,
+        ordersPage,
+      ],
+    }).map((i) => i.code),
+  ).toEqual(["no-page-object"]);
+
+  // A five-line pre-state procedure copied into two specs is duplication.
+  const preState = `await expect(signInPage.heading).toBeVisible()
+    await expect(signInPage.loginField).toHaveValue('')
+    await expect(signInPage.passwordField).toHaveValue('')
+    await expect(signInPage.loginButton).toBeDisabled()`;
+  const first = `import {test, expect} from '../../fixtures/test'
+test('auth-one: rejected', async ({page}) => {
+  await test.step('1. The form is pristine.', async () => {
+    const signInPage = new SignInPage(page)
+    ${preState}
+  })
+})`;
+  const second = `import {test, expect} from '../../fixtures/test'
+test('auth-two: accepted', async ({page}) => {
+  await test.step('1. The form is pristine.', async () => {
+    const signInPage = new SignInPage(page)
+    ${preState}
+  })
+})`;
+  for (const spec of ["tests/ui/auth-one.spec.ts", "tests/ui/auth-two.spec.ts"]) {
+    expect(
+      reviewArchitecture({
+        specPath: spec,
+        source: spec.includes("one") ? first : second,
+        files: [
+          { path: "tests/ui/auth-one.spec.ts", code: first },
+          { path: "tests/ui/auth-two.spec.ts", code: second },
+          signInPage,
+        ],
+      }).map((i) => i.code),
+    ).toContain("duplication");
+  }
+
+  // A helper re-declaring a landmark literal a page object already owns.
+  const session = {
+    path: "fixtures/session.ts",
+    code: `import {expect} from './test'
+export const SIGNED_IN_GREETING = 'Signed in as demo user'`,
+  };
+  const dashboardSpec = `import {test, expect} from '../../fixtures/test'
+import {SIGNED_IN_GREETING} from '../../fixtures/session'
+test('dashboard: greeting', async ({page}) => {
+  await expect(page.getByText(SIGNED_IN_GREETING)).toBeVisible()
+})`;
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/dashboard.spec.ts",
+      source: dashboardSpec,
+      files: [
+        { path: "tests/ui/dashboard.spec.ts", code: dashboardSpec },
+        signInPage,
+        session,
+      ],
+    }).map((i) => i.code),
+  ).toEqual(["duplication"]);
+
+  // Evidence belongs in attach(); asserting on the plumbing couples the product
+  // test to the runner.
+  const evidenceSpec = `import {test, expect} from '../../fixtures/test'
+test('orders-evidence: attaches a screenshot', async ({page}) => {
+  const shot = await page.screenshot()
+  await test.info().attach('orders', {body: shot, contentType: 'image/png'})
+  expect(shot.length).toBeGreaterThan(0)
+  expect(test.info().attachments.some((a) => a.name === 'orders')).toBe(true)
+})`;
+  expect(
+    reviewArchitecture({
+      specPath: "tests/ui/orders-evidence.spec.ts",
+      source: evidenceSpec,
+      files: [
+        { path: "tests/ui/orders-evidence.spec.ts", code: evidenceSpec },
+      ],
+    }).map((i) => i.code),
+  ).toEqual(["evidence-assertion"]);
 });

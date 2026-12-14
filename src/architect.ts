@@ -23,10 +23,72 @@ export const categories = [
   "no-page-object",
   "hardcoded-literal",
   "duplication",
+  "evidence-assertion",
 ] as const;
 
 const transient =
   /\b(signing in|logging in|please wait|loading|authenticating|submitting)\b/i;
+
+// String constants declared on one line, so a locator written with a constant can
+// be compared with the same locator written with its literal.
+function constants(code: string) {
+  const map = new Map<string, string>();
+  for (const line of code.split("\n")) {
+    const m = line.match(
+      /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(['"])(.*)\2\s*;?\s*$/,
+    );
+    if (m) map.set(m[1], m[3]);
+  }
+  return map;
+}
+
+// Every getBy* locator call with its balanced argument list, normalised so that
+// the same locator compares equal across quote styles and constant indirection.
+function locators(code: string) {
+  const consts = constants(code);
+  const found: string[] = [];
+  for (const m of code.matchAll(/\.(getBy[A-Z]\w*)\s*\(/g)) {
+    let i = m.index! + m[0].length;
+    const start = i;
+    let depth = 1;
+    while (i < code.length && depth) {
+      const ch = code[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === "'" || ch === '"') {
+        i++;
+        while (i < code.length && code[i] !== ch)
+          i += code[i] === "\\" ? 2 : 1;
+      }
+      i++;
+    }
+    const args = code.slice(start, depth ? i : i - 1);
+    const substituted = args
+      .split(/('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g)
+      .map((part) =>
+        part.startsWith("'") || part.startsWith('"')
+          ? "'" + part.slice(1, -1) + "'"
+          : part.replace(/\b[A-Za-z_$][\w$]*\b/g, (w) =>
+              consts.has(w) ? "'" + consts.get(w)! + "'" : w,
+            ),
+      )
+      .join("");
+    found.push(`${m[1]}(${substituted.replace(/\s+/g, "")})`);
+  }
+  return found;
+}
+
+// Resolve a relative import of the spec against the repo-relative file list.
+function resolveImport(fromPath: string, specifier: string) {
+  if (!specifier.startsWith(".")) return null;
+  const parts = fromPath.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/") + ".ts";
+}
 
 // Pure review: no model call, no writes. Cheap enough to run on every spec.
 export function reviewArchitecture(input: {
@@ -67,10 +129,13 @@ export function reviewArchitecture(input: {
   if (/https?:\/\//.test(source))
     add("hardcoded-origin", "navigate with a relative path or BASE_URL, never a literal origin");
 
+  // Only a locator that targets the transient text itself is a transient
+  // assertion. A stable assertion in a step whose prose mentions "loading" is not.
   if (
-    transient.test(source) &&
-    /await\s+expect\([^)]*\)\.toBeVisible\(\)/.test(source) &&
-    new RegExp(`test\\.step\\([^)]*${transient.source}`, "i").test(source)
+    new RegExp(
+      `await\\s+expect\\([^\\n]*(?:getBy[A-Z]\\w*|locator)\\([^\\n]*${transient.source}[^\\n]*\\)\\s*\\)\\.toBeVisible\\(\\)`,
+      "i",
+    ).test(source)
   )
     add("transient-assertion", "assert the stable outcome, not a transient or loading state");
 
@@ -82,9 +147,24 @@ export function reviewArchitecture(input: {
     add("positional-row", "identify a row by one stable visible field, not by position or a numeric pattern");
 
   // A page object that exists but is bypassed is architecture debt: the screen is
-  // modelled twice and the copies drift.
+  // modelled twice and the copies drift. Importing *another* page object does not
+  // excuse rebuilding a locator this one already owns.
   const pageObjects = files.filter((f) => /^pages\/[\w./-]+\.ts$/.test(f.path));
-  if (
+  const owners = pageObjects.map((f) => ({
+    path: f.path,
+    locators: new Set(locators(f.code)),
+  }));
+  const rebuilt: string[] = [];
+  for (const locator of new Set(locators(source))) {
+    const owner = owners.find((o) => o.locators.has(locator));
+    if (owner) rebuilt.push(`${locator} (${owner.path})`);
+  }
+  if (rebuilt.length)
+    add(
+      "no-page-object",
+      `use the page object instead of rebuilding ${rebuilt.slice(0, 3).join(", ")}`,
+    );
+  else if (
     pageObjects.length &&
     !/from\s+['"][^'"]*pages\//.test(source) &&
     (source.match(/\.getBy[A-Z]\w*\(/g) ?? []).length >= 6
@@ -94,28 +174,86 @@ export function reviewArchitecture(input: {
       "import an existing page object from pages/ instead of rebuilding the screen with raw locators",
     );
 
-  // The same 6+ line block in two specs is a missing helper.
-  const lines = (code: string) =>
-    code
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("//"));
-  const mine = lines(source);
+  // The same 4+ line block in two specs is a missing helper. Four lines is the
+  // shortest sequence that is a procedure rather than an incidental coincidence.
+  // Only a block inside one step body counts: imports, consts and step titles are
+  // shared by design and are never extractable.
+  const segments = (code: string) => {
+    const found: string[][] = [[]];
+    for (const raw of code.split("\n")) {
+      const line = raw.trim();
+      if (!line || line.startsWith("//")) continue;
+      if (/^(?:await test\.step\(|test\(|\}\)|\}|\{)/.test(line)) {
+        found.push([]);
+        continue;
+      }
+      found[found.length - 1].push(line);
+    }
+    return found.filter((s) => s.length);
+  };
+  const mine = segments(source);
   const foreign = files
     .filter((f) => f.path !== specPath && /^tests\/.+\.spec\.ts$/.test(f.path))
-    .map((f) => lines(f.code).join("\n"));
-  if (mine.length >= 6 && foreign.length) {
-    for (let i = 0; i + 6 <= mine.length && i < 200; i++) {
-      const window = mine.slice(i, i + 6).join("\n");
-      if (foreign.some((other) => other.includes(window))) {
+    .flatMap((f) => segments(f.code))
+    .map((s) => s.join("\n"));
+  if (foreign.length) {
+    for (const segment of mine) {
+      if (segment.length < 4) continue;
+      let duplicated = false;
+      for (let i = 0; i + 4 <= segment.length; i++) {
+        const window = segment.slice(i, i + 4);
+        if (window.filter((l) => /await |expect\(/.test(l)).length < 2) continue;
+        if (foreign.some((other) => other.includes(window.join("\n")))) {
+          duplicated = true;
+          break;
+        }
+      }
+      if (duplicated) {
         add(
           "duplication",
-          "a 6-line block is duplicated in another spec; extract a shared helper",
+          "a 4-line block is duplicated in another spec; extract a shared helper",
         );
         break;
       }
     }
   }
+
+  // A helper the spec imports must not re-declare landmark literals the page
+  // objects already own: two copies drift apart.
+  const ownedLiterals = new Set(
+    pageObjects.flatMap((f) => [...constants(f.code).values()]),
+  );
+  for (const specifier of [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(
+    (m) => m[1],
+  )) {
+    const path = resolveImport(specPath, specifier);
+    if (!path || path === specPath) continue;
+    const helper = files.find((f) => f.path === path);
+    if (!helper || /^pages\//.test(path)) continue;
+    const duplicated = [...constants(helper.code)].filter(
+      ([, value]) => value.length >= 8 && ownedLiterals.has(value),
+    );
+    if (duplicated.length) {
+      add(
+        "duplication",
+        `${helper.path} re-declares ${duplicated.map(([name]) => name).join(", ")}, already owned by a page object under pages/; import the constant instead`,
+      );
+      break;
+    }
+  }
+
+  // Evidence goes through attach(); asserting on the attachment list or on the
+  // screenshot bytes couples a product test to the runner's own plumbing.
+  if (
+    /expect\([^\n]*test\.info\(\)\.(?:attachments|errors)/.test(source) ||
+    /expect\([^\n]*(?:screenshot|buffer|png)\.(?:subarray|length|byteLength)/i.test(
+      source,
+    )
+  )
+    add(
+      "evidence-assertion",
+      "attach evidence with test.info() and assert on the product, not on the attachment list or the image bytes",
+    );
 
   // A live id or value baked into a locator turns red on the next data change.
   if (
@@ -172,7 +310,7 @@ export async function architect(input: {
       c.env.AI_PROVIDER === "opencode-go"
         ? { "user-agent": "Ainella/1.0.0" }
         : undefined,
-    system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it instead of rebuilding the screen (model a new screen as a page object); remove duplicated blocks; never bake a live id or value into a locator; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change.`,
+    system: `You are the internal architect of an autonomous QA engine. Rewrite generated Playwright tests so they follow the repository architecture. Rules: import the shared fixture, never the test runner directly; when more than one spec signs in, extract one shared helper under fixtures/ and import it everywhere; when a page object already exists under pages/, import it and use its getters instead of rebuilding any locator it already owns, even when the spec already imports another page object; a helper must not re-declare a landmark literal a page object already owns, import the constant; share repeated setup and pre-state assertions through one helper instead of copying the block; remove duplicated blocks; never bake a live id or value into a locator, name it once; attach evidence with test.info() and never assert on the attachment list or the screenshot bytes; assert stable outcomes instead of transient or loading states; identify list rows by one stable visible field, never by position or a numeric pattern; navigate with relative paths or BASE_URL, never a literal origin. Preserve every scenario id, every test.step title exactly, and every existing assertion or make it stronger. Never weaken, skip or delete an assertion and never add secrets. Only files under tests/, fixtures/ or pages/ may be written. Return the complete content of every file you change.`,
     prompt: c.clean(
       JSON.stringify({
         specPath,
