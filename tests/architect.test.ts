@@ -765,3 +765,69 @@ test('orders-list: rows', async ({page}) => {
   expect(codes).toContain("duplication");
   expect(codes).toContain("fixed-sleep");
 });
+
+test("the architect survives a model answer without the required tool call", async () => {
+  const original = `import {test, expect} from '@playwright/test'
+test('login-success: signs in', async ({page}) => {
+  await page.goto('https://example.test/')
+})`;
+  const prompts: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    prompts.push(body);
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "I would rather not." },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2 },
+      }),
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + (server.address() as any).port;
+  for (const [key, value] of Object.entries({
+    AI_PROVIDER: "compatible",
+    AI_BASE_URL: url,
+    AI_MODEL: "mock",
+    DATA_DIR: "/tmp",
+  }))
+    vi.stubEnv(key, value);
+  try {
+    const { architect } = await import("../src/architect.ts");
+    const { model } = await import("../src/agent.ts");
+    const written: Record<string, string> = {};
+    const events: string[] = [];
+    const result = await architect({
+      jobId: "job",
+      specPath: "tests/ui/login.spec.ts",
+      files: [{ path: "tests/ui/login.spec.ts", code: original }],
+      signal: AbortSignal.timeout(30000),
+      modelFor: model,
+      write: (path, content) => {
+        written[path] = content;
+      },
+      remove: (path) => {
+        delete written[path];
+      },
+      log: (message) => events.push(message),
+      typecheck: async () => {},
+    });
+    // The job must not fail: the spec stays as it was and the review keeps its
+    // findings for the cycle-level report.
+    expect(result.improved).toBe(false);
+    expect(prompts).toHaveLength(2);
+    expect(written["tests/ui/login.spec.ts"]).toBeUndefined();
+    expect(events).toContain("Architect improvement rejected; retrying with the reason");
+    expect(events).toContain("Architect improvement reverted: the rewrite was rejected");
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+}, 60000);
