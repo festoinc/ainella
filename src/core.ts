@@ -284,8 +284,11 @@ export async function setup(url?: string, base?: string) {
           "@types/node": "^24.0.0",
         },
       }),
+      // A full authentication flow over a slow third-party-heavy page can exceed
+      // Playwright's 30s default before the test is even wrong; the budget belongs
+      // to the repository, not to every generated spec.
       "playwright.config.ts":
-        "import {defineConfig} from '@playwright/test'\nconst baseURL=process.env.BASE_URL\nif(!baseURL)throw new Error('BASE_URL is required')\nexport default defineConfig({testDir:'tests',use:{baseURL,trace:'retain-on-failure'}})",
+        "import {defineConfig} from '@playwright/test'\nconst baseURL=process.env.BASE_URL\nif(!baseURL)throw new Error('BASE_URL is required')\nexport default defineConfig({testDir:'tests',timeout:120000,use:{baseURL,trace:'retain-on-failure'}})",
       "tsconfig.json":
         '{"compilerOptions":{"strict":true,"module":"NodeNext","target":"ES2022","skipLibCheck":true}}',
       "fixtures/test.ts": "export {test, expect} from '@playwright/test'",

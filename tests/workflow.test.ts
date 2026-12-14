@@ -121,6 +121,8 @@ test("empty repository, live planning, evaluation, reviewed push", async () => {
         '/remote"]\n insteadOf = https://example.org/repo\n',
     );
     await c.setup("https://example.org/repo");
+    // A slow target must not look like a broken test: the starter budget is set.
+    expect(c.read("playwright.config.ts")).toContain("timeout:120000");
     c.put("url", await c.git("remote", "get-url", "origin"));
     await c.sync();
     const project = {
