@@ -10,6 +10,11 @@ import { createRuntime, type Runtime } from '../src/runtime.js';
 
 export const FAKE_PI_PATH = path.resolve('tests/fake-pi.mjs');
 export const TEMPLATE_PATH = path.resolve('fixtures/demo-e2e');
+
+// Keep tests self-contained in clean checkouts/CI where fixture dependencies are
+// not installed (fixtures/demo-e2e/node_modules is gitignored). The manager links
+// this directory into workspaces; an empty placeholder is enough for unit tests.
+fs.mkdirSync(path.join(TEMPLATE_PATH, 'node_modules'), { recursive: true });
 export const TEST_UI_USERNAME = 'admin';
 export const TEST_UI_PASSWORD = 'test-ui-password-secret';
 

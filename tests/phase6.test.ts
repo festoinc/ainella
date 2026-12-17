@@ -657,7 +657,7 @@ describe('Phase 6 remote delivery mode', () => {
       deliveryMode: 'remote',
       testRepoRemoteUrl: remotePath,
     });
-    const advanceCommand = `git -C ${shellQuote(seedDir)} commit --allow-empty -m "advance remote main" && git -C ${shellQuote(seedDir)} push origin main`;
+    const advanceCommand = `git -C ${shellQuote(seedDir)} -c user.name="Phase Six Tester" -c user.email="phase6@example.local" commit --allow-empty -m "advance remote main" && git -C ${shellQuote(seedDir)} push origin main`;
     useArchitectActions(dir, [
       {
         verdict: 'approved',

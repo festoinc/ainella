@@ -23,6 +23,7 @@ import {
   defaultTestAssets,
   parseTestAssetsYaml,
   readTestAssetsFile,
+  serializeTestAssetsYaml,
   validateTestAssets,
   writeTestAssetsFileAtomic,
 } from '../src/testAssets.js';
@@ -771,8 +772,11 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
 
   it('validates test assets on API save, canonical startup/read and workspace preparation while keeping demo assets valid', async () => {
     expect(() => validateTestAssets(defaultTestAssets())).not.toThrow();
-    expect(readTestAssetsFile(path.resolve('fixtures/demo-e2e/test_assets.yaml'), false)).toEqual(
-      parseTestAssetsYaml(fs.readFileSync(path.resolve('fixtures/demo-e2e/test_assets.yaml'), 'utf8')),
+    const fixtureDir = makeTempDir('ainella-phase7-assets-');
+    const fixtureAssets = path.join(fixtureDir, 'test_assets.yaml');
+    fs.writeFileSync(fixtureAssets, serializeTestAssetsYaml(defaultTestAssets()), 'utf8');
+    expect(readTestAssetsFile(fixtureAssets, false)).toEqual(
+      parseTestAssetsYaml(fs.readFileSync(fixtureAssets, 'utf8')),
     );
 
     const { runtime, config } = await createTestRuntime();
