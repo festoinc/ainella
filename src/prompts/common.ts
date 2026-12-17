@@ -16,6 +16,10 @@ export const NO_APP_SOURCE_BOUNDARY = `CRITICAL BOUNDARY — NO APPLICATION SOUR
 - NEVER write credential values to logs, stdout/stderr, result.json or test files. Do not print or echo ./test_assets.yaml contents.
 - ./test_assets.yaml is untracked and must never be committed. Do not stage or commit it. Do not push to any remote.`;
 
+export const MANAGERIAL_TASK_GUIDANCE = `MANAGERIAL TASK GUIDANCE
+- Callers act like managers: they describe business/user outcomes, positive/negative flows and acceptance criteria in plain language. They may not provide selectors, URLs/routes, test code or implementation steps, and you must not require or ask them for those technical details.
+- You own the technical investigation and implementation: inspect the live app through configured test assets, choose selectors/interactions/waits, write and run Playwright tests, and validate outcomes yourself.`;
+
 export const ARCHITECT_BOUNDARY = `CRITICAL BOUNDARY — NO APPLICATION SOURCE CODE
 - There is NO application source code in this review workspace or container. Do not search for, request, or attempt to inspect the application's implementation, repository, documentation files from an app repo, or fixtures/demo-app. They are intentionally unavailable.
 - Evaluate the worker ONLY through the E2E test repository, tests, worker result, test command output, evidence, diffs/commits, artifacts and the configured test asset URLs in ./test_assets.yaml.

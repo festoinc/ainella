@@ -2,6 +2,7 @@ import type { RequestRecord, WorkerContext } from '../types.js';
 import type { PreparedWorkspace } from '../workspace.js';
 import {
   NO_APP_SOURCE_BOUNDARY,
+  MANAGERIAL_TASK_GUIDANCE,
   formatPreviousReviews,
   formatProvidedDocs,
 } from './common.js';
@@ -143,6 +144,7 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
 You are running autonomously inside the manager container with normal Pi tools enabled. Work directly in the current directory (${workspace.workspacePath}) on branch ${workspace.branch}.
 
 ${NO_APP_SOURCE_BOUNDARY}
+${MANAGERIAL_TASK_GUIDANCE}
 - Do not push to any remote; the manager creates a local commit after the run.
 
 PROJECT

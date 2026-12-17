@@ -469,8 +469,12 @@ The client submits a TDD `plan_scenario` with explicit demo documentation conten
 
 ## MCP tools
 
+Ainella is a professional QA agent: callers should give **managerial tasks** (business/user outcomes, positive/negative flows, acceptance criteria) in plain language — not CSS selectors, routes, test code or implementation steps. Call `how_to_use_this_app` first for the static usage guide; it always returns the same instructions without creating a request. Never put credentials/secrets in requests; target URLs and credentials belong in Test Assets.
+
 Submission tools return immediately with `{ request_id, status: "queued" }`. The four job-creating tools accept optional `idempotency_key` (1–200 chars); replay returns the same `request_id` with `idempotent_replay: true` and conflicting arguments return `IDEMPOTENCY_CONFLICT`. Tool errors use the structured error envelope inside `isError: true` results:
 
+- `how_to_use_this_app`
+  - no arguments; read-only static guidance for using Ainella as a professional QA manager (`{ instructions }`)
 - `plan_scenario`
   - `mode`: `tdd` or `direct_testing` (required)
   - `request`: specific flow/behavior to plan (required)

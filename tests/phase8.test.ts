@@ -256,6 +256,27 @@ describe('Phase 8 config validation and structured errors', () => {
     const { call, callRaw, listTools } = await connectMcp(base);
     const tools = (await listTools()).tools as any[];
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect(byName.has('how_to_use_this_app')).toBe(true);
+    const requestCountBefore = (
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM requests').get() as { count: number }
+    ).count;
+    const usage = await call('how_to_use_this_app', {});
+    expect(typeof usage.instructions).toBe('string');
+    expect(usage.instructions).toContain('professional QA agent');
+    expect(usage.instructions).toContain('Act like a manager');
+    expect(usage.instructions).toContain('Do NOT prescribe technical implementation details');
+    expect(usage.instructions).toContain('Test Assets');
+    expect(usage.instructions).toContain('plan_scenario');
+    expect(usage.instructions).toContain('create_test');
+    expect(usage.instructions).not.toContain(config.mcpAuthToken);
+    expect(usage.instructions).not.toContain(config.uiPassword);
+    const usageAgain = await call('how_to_use_this_app', {});
+    expect(usageAgain.instructions).toBe(usage.instructions);
+    expect(
+      (
+        runtime.db.prepare('SELECT COUNT(*) AS count FROM requests').get() as { count: number }
+      ).count,
+    ).toBe(requestCountBefore);
     for (const toolName of [
       'plan_scenario',
       'create_test',

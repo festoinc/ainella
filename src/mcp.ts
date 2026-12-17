@@ -23,6 +23,7 @@ import {
 import { AppError, REQUEST_KINDS, REQUEST_STATUSES, toErrorEnvelope, type ErrorCode } from './errors.js';
 import { fingerprintRequestArguments } from './idempotency.js';
 import { logger } from './logger.js';
+import { HOW_TO_USE_AINELLA } from './usageGuide.js';
 import { LiveEventBus } from './liveEvents.js';
 import { MAX_PAGE_LIMIT, MCP_DEFAULT_LIMIT, parseCursor, parseLimit } from './pagination.js';
 import type { RequestKind, ScenarioMode } from './types.js';
@@ -212,14 +213,25 @@ export function createManagerMcpServer(deps: McpDeps): McpServer {
   };
 
   registerTool(
+    'how_to_use_this_app',
+    {
+      title: 'How to use this app',
+      description:
+        'Return static guidance on how to use Ainella as a professional QA agent: give managerial outcomes and acceptance criteria in plain language, not technical implementation details or secrets.',
+      inputSchema: {},
+    },
+    async () => jsonResult({ instructions: HOW_TO_USE_AINELLA }),
+  );
+
+  registerTool(
     'plan_scenario',
     {
       title: 'Plan scenario',
       description:
-        'Queue a scenario planning job. mode=tdd derives expected contracts from MCP-provided documentation objects (docs with title/content/source); mode=direct_testing investigates the running app with Playwright across all configured UI/API test assets. Optionally pass scenario_ids to update existing scenarios in place instead of creating new ones. Supports optional idempotency_key for safe retries.',
+        'Queue a scenario planning job from a managerial request (business flow/outcome, positive/negative cases, acceptance criteria; no selectors or technical implementation details). mode=tdd derives expected contracts from MCP-provided documentation objects (docs with title/content/source); mode=direct_testing investigates the running app with Playwright across all configured UI/API test assets. Optionally pass scenario_ids to update existing scenarios in place instead of creating new ones. Supports optional idempotency_key for safe retries.',
       inputSchema: {
         mode: z.enum(['tdd', 'direct_testing']).describe('Planning mode'),
-        request: z.string().trim().min(1).max(20_000).describe('Flow/behavior to plan'),
+        request: z.string().trim().min(1).max(20_000).describe('Managerial request: desired business flow/outcome and acceptance criteria in plain language; no selectors, routes or technical implementation details'),
         context: z.string().max(50_000).optional().describe('Optional extra context'),
         scenario_ids: scenarioIdsSchema
           .min(1)
@@ -294,10 +306,10 @@ export function createManagerMcpServer(deps: McpDeps): McpServer {
     {
       title: 'Create test',
       description:
-        'Queue a job that creates tests for one or more scenarios and records scenario-to-test coverage links. Supports optional idempotency_key for safe retries.',
+        'Queue a job that covers scenarios with tests and records scenario-to-test coverage links. Pass a managerial objective/acceptance criteria, not selectors or technical implementation details. Supports optional idempotency_key for safe retries.',
       inputSchema: {
         scenario_ids: scenarioIdsSchema.optional().describe('Scenario IDs to cover'),
-        instructions: z.string().max(50_000).optional().describe('Optional test instructions'),
+        instructions: z.string().max(50_000).optional().describe('Optional managerial objective/acceptance criteria; do not prescribe selectors or test code'),
         test_command: z.string().max(5000).optional().describe('Override the project test command'),
         idempotency_key: idempotencyKeySchema,
       },

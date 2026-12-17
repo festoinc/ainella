@@ -1,6 +1,7 @@
 import type { RequestRecord, ReviewSummary, WorkerContext, WorkerOutput } from '../types.js';
 import {
   ARCHITECT_BOUNDARY,
+  MANAGERIAL_TASK_GUIDANCE,
   REVIEW_JSON_SCHEMA,
   formatPreviousReviews,
   formatProvidedDocs,
@@ -122,6 +123,7 @@ export function buildArchitectPrompt(input: ArchitectPromptInput): string {
 You are a FRESH reviewer session. Do not assume the worker's reasoning or summary is correct; verify it independently against the repository, diff, commit, tests and raw test output.
 
 ${ARCHITECT_BOUNDARY}
+${MANAGERIAL_TASK_GUIDANCE}
 - Work only in this disposable review workspace: ${reviewWorkspacePath}
 - Review the worker branch ${workerBranch} at commit ${commitSha || '(no commit created; using branch HEAD)'}.
 - Do not push to any remote and do not attempt to mutate the worker branch. Review commands/tests run in this detached worktree only.

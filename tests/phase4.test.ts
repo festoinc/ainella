@@ -242,6 +242,9 @@ describe('Phase 4 planning modes and project context', () => {
       expect(workerPrompt).toContain('configured test credentials');
       expect(workerPrompt).toContain('Never print');
       expect(workerPrompt).toContain('No application source code');
+      expect(workerPrompt).toContain('MANAGERIAL TASK GUIDANCE');
+      expect(workerPrompt).toContain('Callers act like managers');
+      expect(workerPrompt).toContain('you must not require or ask them for those technical details');
       expect(workerPrompt).toContain('Do not modify tracked files');
       expect(workerPrompt).toContain('distinguish observed behavior from assumptions');
       expect(workerPrompt).not.toContain('demo-password');
@@ -253,6 +256,7 @@ describe('Phase 4 planning modes and project context', () => {
       expect(architectPrompt).toContain('Playwright');
       expect(architectPrompt).toContain('Mutation actions');
       expect(architectPrompt).toContain('test_assets.yaml');
+      expect(architectPrompt).toContain('MANAGERIAL TASK GUIDANCE');
       expect(architectPrompt).toContain(specificFlow);
       expect(architectPrompt).not.toContain('demo-password');
       expect(architectPrompt).not.toContain('demo-token');
