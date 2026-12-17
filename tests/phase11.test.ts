@@ -1530,6 +1530,8 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(dockerText).toContain('ghcr.io/${{ github.repository_owner }}/ainella');
     expect(dockerText).toContain('value=latest');
     expect(dockerText).toContain('type=sha');
+    expect(dockerText).toContain('provenance');
+    expect(dockerText).toContain('sbom');
     expect(dockerText).toContain('ALLOW_DEMO_MODE=true');
     expect(workflowRaw).not.toContain('demo-password:');
 

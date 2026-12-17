@@ -130,6 +130,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Publish a plain Docker/OCI image manifest (no provenance/SBOM attestation index)
+          # so every Docker client/daemon can pull it, including older GHCR clients.
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
