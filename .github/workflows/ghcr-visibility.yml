@@ -1,0 +1,21 @@
+name: GHCR visibility
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  make-public:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Try package visibility update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --include --method PATCH /user/packages/container/ainella -f visibility=public || true
+          echo '--- users endpoint ---'
+          gh api --include --method PATCH /users/festoinc/packages/container/ainella -f visibility=public || true
+          echo '--- org endpoint ---'
+          gh api --include --method PATCH /orgs/festoinc/packages/container/ainella -f visibility=public || true
+          echo '--- current user ---'
+          gh api /user || true
