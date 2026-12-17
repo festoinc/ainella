@@ -1561,7 +1561,8 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(prodManager.mem_limit).toBeTruthy();
     expect(prodManager.cpus).toBeTruthy();
     expect(prodManager.shm_size).toBeTruthy();
-    expect(prodManager.tmpfs).toEqual(expect.arrayContaining(['/tmp', '/home/node']));
+    expect(prodManager.tmpfs.some((entry: string) => entry === '/tmp' || entry.startsWith('/tmp:'))).toBe(true);
+    expect(prodManager.tmpfs.some((entry: string) => entry === '/home/node' || entry.startsWith('/home/node:'))).toBe(true);
     expect(prodManager.volumes).toEqual(['manager-data:/data']);
     expect(prodManager.ports).toHaveLength(1);
     expect(prodManager.environment.NODE_ENV).toBe('production');

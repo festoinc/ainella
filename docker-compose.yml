@@ -29,8 +29,9 @@ services:
     cpus: ${MANAGER_CPUS:-2}
     shm_size: ${MANAGER_SHM_SIZE:-1gb}
     tmpfs:
-      - /tmp
-      - /home/node
+      # mode 1777 is required so non-root user node can create Pi/cache state under /home/node.
+      - /tmp:mode=1777
+      - /home/node:mode=1777
     # Only the manager UI/MCP port is published; demo-app stays internal to the compose network.
     ports:
       - "${MANAGER_PORT:-8787}:8787"

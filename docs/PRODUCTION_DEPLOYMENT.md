@@ -18,15 +18,18 @@ CI publishes `ghcr.io/festoinc/ainella` on pushes to `main`, version tags `v*`, 
 - Pull requests only verify/build/smoke the image and never push or prune.
 - After a successful push, the cleanup job (`scripts/ghcr-cleanup.mjs`) keeps **only** the current/latest package version and deletes all older package versions. Cleanup uses the GitHub Packages REST API with `GITHUB_TOKEN` (`contents: read`, `packages: write`) and is serialized with a concurrency group so an older run cannot delete a newer image.
 - The workflow must have permission to write/delete the package. If cleanup returns 404/permission errors, verify repository/org package write permissions and whether the package is linked to the repository under Settings → Packages.
+- **Public image requirement:** GitHub Container Registry packages are private by default even when the linked repository is public, and GitHub's REST API does not support changing package visibility. After the first publish (or in repository **Packages → ainella → Package settings → Danger Zone → Change visibility**), set visibility to **Public** once. Subsequent workflow publishes to the same package retain public visibility and anonymous pulls work without credentials.
 
-Pull the image:
+Pull the image (public; anonymous):
 
 ```bash
-# Public package:
 docker pull ghcr.io/festoinc/ainella:latest
+```
 
-# Private package (PAT with read:packages; or `echo "$GHCR_TOKEN" | docker login ghcr.io -u USER --password-stdin`):
-docker login ghcr.io
+If you temporarily use a private mirror/package, authenticate with a PAT that has `read:packages`:
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u USER --password-stdin
 docker pull ghcr.io/festoinc/ainella:latest
 ```
 
@@ -40,7 +43,7 @@ GITHUB_TOKEN=<token with packages:write> GITHUB_REPOSITORY_OWNER=festoinc \
 # Add --digest sha256:<pushed digest> and/or --dry-run to inspect the selection first.
 ```
 
-You can also re-run the `CI/CD` workflow via **Actions → CI/CD → Run workflow** (`workflow_dispatch`), which verifies, publishes and prunes. Package visibility (public vs private) is configured in GitHub Packages settings; private packages require `docker login ghcr.io` on every host.
+You can also re-run the `CI/CD` workflow via **Actions → CI/CD → Run workflow** (`workflow_dispatch`), which verifies, publishes and prunes. Package visibility is configured in GitHub Packages settings (public recommended for this public repository; one-time UI toggle as noted above).
 
 ## 3. Configure and start production Compose
 
@@ -60,7 +63,7 @@ Notes:
 
 - `docker-compose.prod.yml` contains only the manager service: no `build`, no `demo-app`, no demo seeds/credentials. It defaults `NODE_ENV=production`, `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, `UI_PASSWORD=`/`MCP_AUTH_TOKEN=`/`PI_PROVIDER_API_KEY=` empty and `TEST_ASSET_ALLOWED_HOSTS=` empty so startup fails until real configuration is supplied.
 - The production startup guard refuses to start when `NODE_ENV=production` and demo defaults (`UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, `ALLOW_INSECURE_MCP=true`) are present unless `ALLOW_DEMO_MODE=true` is explicitly set. Never set `ALLOW_DEMO_MODE=true` in production.
-- Hardening matches Phase 7: `user: node`, `read_only: true`, `cap_drop: ALL`, `security_opt: no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node`, persistent `manager-data:/data`, no Docker socket, and only the manager port published (default `127.0.0.1:8787`; set `MANAGER_BIND_ADDRESS=0.0.0.0` only if your proxy runs on another host and network policy restricts access).
+- Hardening matches Phase 7: `user: node`, `read_only: true`, `cap_drop: ALL`, `security_opt: no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node` (mode 1777 so non-root `node` can write Pi/cache state), persistent `manager-data:/data`, no Docker socket, and only the manager port published (default `127.0.0.1:8787`; set `MANAGER_BIND_ADDRESS=0.0.0.0` only if your proxy runs on another host and network policy restricts access).
 - Secret files must be readable by uid 1000 (`node`): e.g. `root:node` mode `0640` or owner `1000` mode `0400/0600`. Example mounts are in `docker-compose.prod.yml` comments; set `UI_PASSWORD_FILE=/run/secrets/ui_password`, `MCP_AUTH_TOKEN_FILE=/run/secrets/mcp_auth_token`, `PI_PROVIDER_API_KEY_FILE=/run/secrets/provider_api_key`.
 - Volume permissions: the named `manager-data` volume is chowned to `node` (uid 1000) in the image build; if you bind-mount a host directory instead, ensure it is writable by uid 1000 (`chown -R 1000:1000 /path/to/data`). Do not mount application source or the Docker socket.
 

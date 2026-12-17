@@ -16,8 +16,9 @@ services:
     cpus: ${MANAGER_CPUS:-2}
     shm_size: ${MANAGER_SHM_SIZE:-1gb}
     tmpfs:
-      - /tmp
-      - /home/node
+      # mode 1777 is required so non-root user node can create Pi/cache state under /home/node.
+      - /tmp:mode=1777
+      - /home/node:mode=1777
     # Only the manager port is published; bind to localhost and expose via a TLS reverse proxy.
     ports:
       - "${MANAGER_BIND_ADDRESS:-127.0.0.1}:${MANAGER_PORT:-8787}:8787"

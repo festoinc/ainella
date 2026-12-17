@@ -173,7 +173,11 @@ function assertHardening(compose, label, options) {
   for (const key of ['pids_limit', 'mem_limit', 'cpus', 'shm_size']) {
     if (!manager[key]) fail('compose-hardening', `${label} manager must set ${key}`);
   }
-  if (!Array.isArray(manager.tmpfs) || !manager.tmpfs.includes('/tmp') || !manager.tmpfs.includes('/home/node')) {
+  const tmpfsHas = (mount) => Array.isArray(manager.tmpfs) && manager.tmpfs.some((entry) => {
+    const value = String(entry);
+    return value === mount || value.startsWith(`${mount}:`);
+  });
+  if (!tmpfsHas('/tmp') || !tmpfsHas('/home/node')) {
     fail('compose-hardening', `${label} manager tmpfs must include /tmp and /home/node`);
   }
   if (!Array.isArray(manager.ports) || manager.ports.length !== 1) {

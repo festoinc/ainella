@@ -17,7 +17,7 @@ Record owner/date/evidence for each item. All critical items must be checked bef
 - [ ] Manager port bound to localhost (`MANAGER_BIND_ADDRESS=127.0.0.1`) or firewall restricted; `/healthz` probe works.
 - [ ] `TRUST_PROXY` matches proxy topology; rate-limit client IPs verified (`X-Forwarded-For`).
 - [ ] Reverse proxy disables buffering and has long read timeout for `/api/stream` SSE; headers `no-cache, no-transform`/`X-Accel-Buffering: no` observed.
-- [ ] Container running as non-root `node`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node`, no Docker socket, only manager port published (inspect `docker inspect`/Compose config).
+- [ ] Container running as non-root `node`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node` (mode 1777 so non-root `node` can write Pi/cache state), no Docker socket, only manager port published (inspect `docker inspect`/Compose config).
 - [ ] `/data` volume owned/writable by uid 1000; persistent storage sized and monitored.
 
 ## Auth, delivery and functional smoke
@@ -41,7 +41,7 @@ Record owner/date/evidence for each item. All critical items must be checked bef
 - [ ] GitHub Actions CI green on `main`/release tag (Node 24 typecheck, tests, build, advisory audit, security-check, Docker build/PR hardened smoke).
 - [ ] GHCR publish on `main`/`v*`/dispatch verified; workflow permissions `contents: read` + `packages: write`; PRs build only (no push/cleanup).
 - [ ] Cleanup job/`scripts/ghcr-cleanup.mjs` retains only the current/latest package version; concurrency serialization verified; no token logged.
-- [ ] GHCR pull visibility/login documented and verified on production host (private package requires `docker login ghcr.io` with `read:packages`).
+- [ ] GHCR package visibility set to **Public** in GitHub package settings (one-time UI setting; REST API does not support it), and anonymous `docker pull ghcr.io/festoinc/ainella:latest` verified on a clean host without `docker login`.
 - [ ] Image digest/tag pinned for deployment; container hardening and read-only smoke passed on alternate port without touching existing demo.
 
 ## Quality and security sign-off

@@ -81,7 +81,7 @@ jobs:
           cid=$(docker run -d --name ainella-pr-smoke \
             --read-only --cap-drop ALL --security-opt no-new-privileges:true \
             --pids-limit 1024 --memory 2g --cpus 2 --shm-size 1gb \
-            --tmpfs /tmp --tmpfs /home/node \
+            --tmpfs /tmp:mode=1777 --tmpfs /home/node:mode=1777 \
             -p 127.0.0.1:18787:8787 \
             -e ALLOW_DEMO_MODE=true \
             -e UI_USERNAME=admin -e UI_PASSWORD=demo-password \

@@ -942,7 +942,8 @@ describe('Phase 7 container hardening configuration', () => {
     expect(manager.mem_limit).toBeTruthy();
     expect(manager.cpus).toBeTruthy();
     expect(manager.shm_size).toBeTruthy();
-    expect(manager.tmpfs).toEqual(expect.arrayContaining(['/tmp', '/home/node']));
+    expect(manager.tmpfs.some((entry: string) => entry === '/tmp' || entry.startsWith('/tmp:'))).toBe(true);
+    expect(manager.tmpfs.some((entry: string) => entry === '/home/node' || entry.startsWith('/home/node:'))).toBe(true);
     expect(manager.volumes).toEqual(['manager-data:/data']);
     expect(manager.user).toBe('node');
     expect(manager.ports).toHaveLength(1);
