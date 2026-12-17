@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, CheckCircle2, FileCode2, KeyRound, Plus, Save, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileCode2, KeyRound, Plus, Save, Settings, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -102,14 +102,23 @@ function serializeRows(rows: AssetRow[]) {
   }
 }
 
-export function TestAssetsPage() {
-  const { refreshAll } = useLiveConnection()
+export function TestAssetsPage({ onOpenSettings }: { onOpenSettings?: () => void }) {
+  const { refreshAll, subscribeHints } = useLiveConnection()
   const [rows, setRows] = useState<AssetRow[]>([])
   const [preview, setPreview] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedMessage, setSavedMessage] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    return subscribeHints((hint) => {
+      if (hint.resource === 'settings' || hint.resource === '*') {
+        setReloadKey((key) => key + 1)
+      }
+    })
+  }, [subscribeHints])
 
   useEffect(() => {
     let cancelled = false
@@ -131,7 +140,7 @@ export function TestAssetsPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reloadKey])
 
   const updateRow = (index: number, patch: Partial<AssetRow>) => {
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)))
@@ -232,12 +241,27 @@ export function TestAssetsPage() {
           <p className="text-sm text-muted-foreground">
             Configure the UI and API targets Pi workers may reach. Credentials stay in{' '}
             <span className="font-mono text-xs">test_assets.yaml</span> and are copied untracked into each
-            workspace. Asset URLs must use an allowed host from{' '}
-            <span className="font-mono text-xs">TEST_ASSET_ALLOWED_HOSTS</span> (exact host or{' '}
-            <span className="font-mono text-xs">*.domain</span> wildcard).
+            workspace. Asset URLs must use an allowed host managed in{' '}
+            <button
+              type="button"
+              className="font-medium text-foreground underline underline-offset-2"
+              onClick={onOpenSettings}
+              disabled={!onOpenSettings}
+            >
+              Settings
+            </button>{' '}
+            (persisted in SQLite; <span className="font-mono text-xs">TEST_ASSET_ALLOWED_HOSTS</span>{' '}
+            only seeds a new database). Supports exact hosts or{' '}
+            <span className="font-mono text-xs">*.domain</span> wildcard subdomains (not apex).
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenSettings && (
+            <Button variant="outline" size="sm" onClick={onOpenSettings}>
+              <Settings className="size-3.5" />
+              Allowed hosts
+            </Button>
+          )}
           <Badge variant="outline" className="w-fit gap-1.5">
             <KeyRound className="size-3" />
             {rows.length} asset{rows.length === 1 ? '' : 's'}
@@ -251,9 +275,17 @@ export function TestAssetsPage() {
 
       {error && (
         <Card className="border-destructive/30">
-          <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <span>{error}</span>
+          <CardContent className="flex flex-col gap-2 py-4 text-sm text-destructive sm:flex-row sm:items-start sm:justify-between">
+            <span className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{error}</span>
+            </span>
+            {onOpenSettings && (
+              <Button variant="outline" size="sm" onClick={onOpenSettings}>
+                <Settings className="size-3.5" />
+                Manage allowed hosts
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}

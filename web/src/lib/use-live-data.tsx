@@ -262,6 +262,7 @@ export function useLiveConnection() {
     connectionState: ctx?.connectionState ?? ('polling' as LiveConnectionState),
     lastUpdated: ctx?.lastUpdated ?? null,
     refreshAll: ctx?.refreshAll ?? (() => {}),
+    subscribeHints: ctx?.subscribeHints ?? (() => () => {}),
   }
 }
 

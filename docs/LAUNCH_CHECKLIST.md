@@ -7,7 +7,7 @@ Record owner/date/evidence for each item. All critical items must be checked bef
 - [ ] `NODE_ENV=production`, `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false` verified in production `.env`/Compose.
 - [ ] Real `UI_PASSWORD` (or `UI_PASSWORD_FILE`) and `MCP_AUTH_TOKEN` (or `MCP_AUTH_TOKEN_FILE`) provided; not `demo-password`/`demo-token`; files read-only and readable by uid 1000 (`node`).
 - [ ] Real `PI_PROVIDER_API_KEY` (or `PI_PROVIDER_API_KEY_FILE`) provided; provider/model verified.
-- [ ] `TEST_ASSET_ALLOWED_HOSTS` explicit, minimal and compatible with canonical `test_assets.yaml`/template.
+- [ ] Allowed hosts explicit, minimal and compatible with canonical `test_assets.yaml`/template: fresh production DB has non-empty bootstrap `TEST_ASSET_ALLOWED_HOSTS` (or persisted `settings.allowed_hosts` in existing DB verified via Settings → Allowed Test Asset Hosts; wildcard matches subdomains only, not apex; in-use hosts cannot be deleted until assets change).
 - [ ] Secrets not committed, not baked into image, not present in logs/backups policy exceptions.
 - [ ] Production demo-default guard verified (startup rejects demo defaults with safe error; demo opt-in only in demo Compose).
 
@@ -46,8 +46,8 @@ Record owner/date/evidence for each item. All critical items must be checked bef
 
 ## Quality and security sign-off
 
-- [ ] `npm run typecheck`, `npm test` (Phase 2–11), `npm run build`, `docker compose -f docker-compose.prod.yml config`, `scripts/ci.sh`, `scripts/security-check.mjs` all pass.
-- [ ] Phase 11 deterministic load/failure suite green (worker concurrency 1, concurrent MCP/idempotency, pagination/filter, rate limits, shutdown/crash recovery, delivery failure evidence, SSE/artifact cleanup, DB/artifact failure paths).
+- [ ] `npm run typecheck`, `npm test` (Phase 2–12), `npm run build`, `docker compose -f docker-compose.prod.yml config`, `scripts/ci.sh`, `scripts/security-check.mjs` all pass.
+- [ ] Phase 11 deterministic load/failure suite green (worker concurrency 1, concurrent MCP/idempotency, pagination/filter, rate limits, shutdown/crash recovery, delivery failure evidence, SSE/artifact cleanup, DB/artifact failure paths) and Phase 12 Settings/allowed-hosts suite green (persistence/restart, env seed vs persisted authority, dynamic Test Assets/workspace validation, v6→v7 migration, rate limit/SSE/audit, Settings UI build).
 - [ ] `docs/SECURITY_REVIEW.md` reviewed; residual risks accepted (single instance, in-memory rate limit, best-effort DNS SSRF, no egress firewall, Pi YOLO container boundary, no built-in backup encryption, no automatic remote-delivery retry).
 - [ ] Optional external container/dependency scan/penetration test completed or explicitly deferred by owner.
 

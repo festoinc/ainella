@@ -8,6 +8,7 @@ export const APP_VIEWS = [
   'artifacts',
   'operations',
   'assets',
+  'settings',
 ] as const
 
 export type AppView = (typeof APP_VIEWS)[number]

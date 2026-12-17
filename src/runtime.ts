@@ -7,6 +7,11 @@ import { ensureTestRepo } from './workspace.js';
 import { createAgentRunner, Worker } from './worker.js';
 import { configureLoggerFromConfig, logger } from './logger.js';
 import { LiveEventBus } from './liveEvents.js';
+import {
+  getEffectiveAllowedHosts,
+  initializeAllowedHosts,
+  readPersistedAllowedHosts,
+} from './allowedHosts.js';
 
 export interface Runtime {
   config: Config;
@@ -29,14 +34,25 @@ export function createRuntime(config: Config): Runtime {
       'MCP_AUTH_TOKEN (or MCP_AUTH_TOKEN_FILE) is required at startup unless ALLOW_INSECURE_MCP=true',
     );
   }
-  if (!config.testAssetAllowedHosts || config.testAssetAllowedHosts.length === 0) {
-    throw new Error('TEST_ASSET_ALLOWED_HOSTS must contain at least one allowed host');
-  }
   const db = openDb(config.dbPath);
+  const previousProvider = config.testAssetAllowedHostsProvider;
   try {
+    // Resolve/seed the persisted allowlist after DB open/migrations and before
+    // validating or initializing the canonical test_assets.yaml.
+    initializeAllowedHosts(db, config);
+    config.testAssetAllowedHostsProvider = () => {
+      const persisted = readPersistedAllowedHosts(db);
+      if (persisted === null) {
+        throw new Error('Persisted allowed_hosts setting is missing; restart the manager to re-initialize it');
+      }
+      return persisted;
+    };
+    // Ensure config snapshot stays aligned with persisted authority.
+    config.testAssetAllowedHosts = getEffectiveAllowedHosts(config);
     seedDemoIfConfigured(db, config);
     ensureTestRepo(config);
   } catch (error) {
+    config.testAssetAllowedHostsProvider = previousProvider;
     try {
       db.close();
     } catch {

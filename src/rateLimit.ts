@@ -78,7 +78,7 @@ export class WindowRateLimiter {
   }
 }
 
-export type RateLimitBucket = 'mcp' | 'api' | 'test-assets-writes';
+export type RateLimitBucket = 'mcp' | 'api' | 'test-assets-writes' | 'settings-writes';
 
 function tokenHash(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 16);

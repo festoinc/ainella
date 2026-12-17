@@ -110,13 +110,18 @@ describe('Phase 7 config and secret file resolution', () => {
     expect(insecure.mcpAuthToken).toBe('');
     expect(insecure.allowInsecureMcp).toBe(true);
 
-    expect(() =>
-      loadConfig({
-        UI_PASSWORD: 'phase7-ui-secret',
-        MCP_AUTH_TOKEN: 'phase7-mcp-secret',
-        NODE_ENV: 'production',
-      }),
-    ).toThrow(/TEST_ASSET_ALLOWED_HOSTS/);
+    // Production bootstrap env is validated with database state in createRuntime
+    // (fresh DB requires non-empty TEST_ASSET_ALLOWED_HOSTS; an existing DB with a
+    // persisted settings.allowed_hosts row can start with empty env).
+    const productionUnset = loadConfig({
+      UI_PASSWORD: 'phase7-ui-secret',
+      MCP_AUTH_TOKEN: 'phase7-mcp-secret',
+      NODE_ENV: 'production',
+      SEED_DEMO: 'false',
+      ALLOW_INSECURE_MCP: 'false',
+    });
+    expect(productionUnset.testAssetAllowedHosts).toEqual([]);
+    expect(productionUnset.testAssetAllowedHostsSource).toBe('unset');
 
     const production = loadConfig({
       UI_PASSWORD: 'phase7-ui-secret',

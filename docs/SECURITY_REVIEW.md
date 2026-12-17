@@ -1,6 +1,6 @@
 # Security Review — Remote AI Manager
 
-This review covers the single-host manager deployment through Phase 11 (production MCP/API, UI, worker isolation, delivery, backup/restore, migrations, image publishing and launch guardrails). It is an engineering threat model and control checklist, not a third-party penetration test or container vulnerability scan.
+This review covers the single-host manager deployment through Phase 12 (production MCP/API, UI, Settings-managed allowed hosts, worker isolation, delivery, backup/restore, migrations, image publishing and launch guardrails). It is an engineering threat model and control checklist, not a third-party penetration test or container vulnerability scan.
 
 ## 1. Assets and sensitivity
 
@@ -26,7 +26,7 @@ This review covers the single-host manager deployment through Phase 11 (producti
    - Controls: container is non-root `node`, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, no Docker socket, resource limits, only `/data` writable (plus tmpfs). Manager/provider/MCP/UI secrets are stripped from child env; only the mapped provider key is passed to Pi.
 3. **Worker/test code → test assets / network**
    - Tests/worker may reach URLs from `test_assets.yaml` and the broader container network.
-   - Controls: `TEST_ASSET_ALLOWED_HOSTS` allowlist, userinfo rejection, always-blocked link-local/metadata/unspecified/multicast/reserved addresses, optional DNS resolution validation, workspace re-validation. No egress firewall is provided; run the container on a restricted host/network if needed.
+   - Controls: persisted `settings.allowed_hosts` allowlist seeded once from `TEST_ASSET_ALLOWED_HOSTS` (authoritative after initialization), Settings UI/API add/delete with Basic Auth, in-use deletion protection, canonicalization/validation, userinfo rejection, always-blocked link-local/metadata/unspecified/multicast/reserved addresses, optional DNS resolution validation, live workspace re-validation. No egress firewall is provided; run the container on a restricted host/network if needed.
 4. **Manager → Git remote (remote delivery)**
    - SSH key must not leak into logs/DB/API or image.
    - Controls: read-only mounted key/known_hosts, non-interactive `BatchMode=yes`/`StrictHostKeyChecking=yes`, sanitized remote URLs, no force push, errors redacted.
@@ -35,7 +35,7 @@ This review covers the single-host manager deployment through Phase 11 (producti
    - Controls: backup directory mode/temp staging, manifest checksums and file hashes, online SQLite snapshot + integrity check, pre-restore safety snapshot (unless `--force`), target lock check requiring stopped manager/`--force`, post-restore integrity/schema verification. Encryption/offsite storage is external (e.g. `age`, `restic`, encrypted disk).
 6. **Migration / upgrade**
    - Opening an older DB changes schema; a failed migration must not leave unrecoverable state.
-   - Controls: explicit `PRAGMA user_version` (current version 6), forward-only idempotent steps in one transaction, automatic pre-migration SQLite snapshot (default `/data/backups`, keep 5) before changes, startup abort if snapshot fails, refuse newer-than-supported schema, rollback by restoring snapshot.
+   - Controls: explicit `PRAGMA user_version` (current version 7), forward-only idempotent steps in one transaction, automatic pre-migration SQLite snapshot (default `/data/backups`, keep 5) before changes, startup abort if snapshot fails, refuse newer-than-supported schema, rollback by restoring snapshot.
 7. **CI/CD → GHCR**
    - Compromised workflow/token could publish or delete images.
    - Controls: least-privilege `contents: read` + job-scoped `packages: write`, no registry push on PRs, `GITHUB_TOKEN` only, cleanup script never logs tokens, serialized cleanup concurrency group, retention keeps the current/latest digest/tag only.
@@ -45,7 +45,8 @@ This review covers the single-host manager deployment through Phase 11 (producti
 - **Authentication/authorization:** `/mcp` single bearer token (constant-time hash comparison, `WWW-Authenticate: Bearer`), dashboard/static/`/api/*` Basic Auth (`WWW-Authenticate: Basic`), public `/healthz` only; no unauthenticated write path.
 - **Secret handling:** `UI_PASSWORD_FILE`, `MCP_AUTH_TOKEN_FILE`, `PI_PROVIDER_API_KEY_FILE` precedence with trailing newline trim; unreadable/empty files fail without content; secrets redacted from structured logs, errors, events, artifacts, test reports, API responses and child environments. Production template has empty placeholders only; no secrets baked into image.
 - **Production demo-default guard:** `NODE_ENV=production` with `ALLOW_DEMO_MODE` unset/false rejects `UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, `ALLOW_INSECURE_MCP=true` at config/runtime startup with safe messages naming offending settings. Demo Compose opts in explicitly; production Compose defaults to false.
-- **Input/API hardening:** structured error envelopes, body size limits, query/path/schema validation, pagination cursors, idempotency conflict handling, in-memory rate limits for MCP/API/Test Assets writes with `TRUST_PROXY` support, security headers/Basic/Bearer challenges.
+- **Input/API hardening:** structured error envelopes, body size limits, query/path/schema validation, pagination cursors, idempotency conflict handling, in-memory rate limits for MCP/API/Test Assets/Settings writes with `TRUST_PROXY` support, security headers/Basic/Bearer challenges.
+- **Settings/allowed hosts:** authenticated `GET/POST/DELETE /api/settings/allowed-hosts` with canonicalization, duplicate/blocked-IP validation, in-use `CONFLICT`, dedicated write rate limit, structured `settings_audit` logs (no secrets) and SSE `settings` refresh hints. Persisted `settings` table (schema v7) is authoritative; malformed values fail clearly; fresh production DBs require bootstrap env.
 - **SSRF / test assets:** allowlist enforcement on save, canonical read/startup and workspace copy; blocks userinfo, metadata/link-local/loopback unless explicitly allowed, DNS-resolution checks where feasible.
 - **Container/runtime hardening:** non-root `node`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node` (mode 1777 so non-root `node` can write Pi/cache state), persistent `/data` only, no Docker socket, no app source/tests/docs in image, single published manager port, healthcheck.
 - **SSE/live operations:** authenticated stream, no-store/no-transform/no-buffering headers, in-process cleanup on disconnect/stop, no secrets in hints.
@@ -72,7 +73,7 @@ This review covers the single-host manager deployment through Phase 11 (producti
 
 - [ ] `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, real `UI_PASSWORD` and `MCP_AUTH_TOKEN` provided via env or read-only `_FILE`.
 - [ ] TLS reverse proxy configured; only localhost manager port exposed by Compose; HTTP→HTTPS redirect; SSE buffering disabled.
-- [ ] `TEST_ASSET_ALLOWED_HOSTS` explicit and minimal; production template canonical assets compatible.
+- [ ] Allowed hosts minimal and compatible with canonical `test_assets.yaml`: fresh production DB seeded from explicit `TEST_ASSET_ALLOWED_HOSTS`; existing DB with persisted Settings hosts may leave env empty; wildcards match subdomains only (not apex).
 - [ ] SSH key/known_hosts mounted read-only with restrictive permissions (key mode 600/uid 1000 or root:node 640); never baked into image.
 - [ ] Container runs non-root, read-only rootfs, dropped caps, no-new-privileges, limits/tmpfs, no Docker socket.
 - [ ] Backups scheduled off-host, encrypted externally; restore drill completed and understood that backups contain credentials.

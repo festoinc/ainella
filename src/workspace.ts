@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { collectConfigSecretValues, type Config } from './config.js';
+import { getEffectiveAllowedHosts } from './allowedHosts.js';
 import {
   defaultTestAssets,
   readTestAssetsFile,
@@ -274,8 +275,8 @@ function ensureCanonicalTestAssets(config: Config, repoPath: string): void {
       fs.writeFileSync(config.testAssetsPath, serializeTestAssetsYaml(defaultTestAssets()), 'utf8');
     }
   }
-  // Validate the canonical test assets at startup/read using the configured host allowlist.
-  readTestAssetsFile(config.testAssetsPath, false, config.testAssetAllowedHosts);
+  // Validate the canonical test assets at startup/read using the live persisted allowlist.
+  readTestAssetsFile(config.testAssetsPath, false, getEffectiveAllowedHosts(config));
 
   const repoAssets = path.join(repoPath, 'test_assets.yaml');
   if (
@@ -479,7 +480,7 @@ export function prepareWorkspace(config: Config, requestId: string): PreparedWor
     fs.chmodSync(workspaceAssets, 0o600);
   }
   // Validate the copied file early; this catches a corrupt/invalid canonical config before spawning Pi.
-  readTestAssetsFile(workspaceAssets, false, config.testAssetAllowedHosts);
+  readTestAssetsFile(workspaceAssets, false, getEffectiveAllowedHosts(config));
 
   const nodeModulesLinked = linkSharedNodeModules(
     repoPath,
@@ -553,7 +554,7 @@ function copyTestAssetsIntoWorkspace(
       const target = path.join(targetWorkspace, 'test_assets.yaml');
       fs.copyFileSync(candidate, target);
       fs.chmodSync(target, 0o600);
-      readTestAssetsFile(target, false, config.testAssetAllowedHosts);
+      readTestAssetsFile(target, false, getEffectiveAllowedHosts(config));
       return target;
     }
   }

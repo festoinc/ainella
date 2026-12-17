@@ -13,6 +13,7 @@ import {
   Lock,
   RefreshCw,
   Server,
+  Settings,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ import { RequestSheet } from '@/components/request-sheet'
 import { RunsPage } from '@/components/runs-page'
 import { ScenarioSheet } from '@/components/scenario-sheet'
 import { ScenariosPage } from '@/components/scenarios-page'
+import { SettingsPage } from '@/components/settings-page'
 import { TestAssetsPage } from '@/components/test-assets-page'
 import { LiveProvider, useLiveConnection, useLiveData } from '@/lib/use-live-data'
 import { navigateToView, readViewFromUrl, type AppView } from '@/lib/url-state'
@@ -47,6 +49,7 @@ const NAV: NavItem[] = [
   { id: 'artifacts', label: 'Artifacts', icon: FileText },
   { id: 'operations', label: 'Operations', icon: Gauge },
   { id: 'assets', label: 'Test Assets', icon: KeyRound },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
 const PAGE_TITLES: Record<AppView, string> = {
@@ -57,6 +60,7 @@ const PAGE_TITLES: Record<AppView, string> = {
   artifacts: 'Artifacts',
   operations: 'Operations',
   assets: 'Test Assets',
+  settings: 'Settings',
 }
 
 const CONNECTION_LABEL: Record<string, string> = {
@@ -172,7 +176,11 @@ function AppShell() {
         </div>
         <div className="flex items-center gap-1.5 pt-1 text-muted-foreground">
           <Lock className="size-3" />
-          {view === 'assets' ? 'Test Assets editor' : 'Read-only dashboard'}
+          {view === 'assets'
+            ? 'Test Assets editor'
+            : view === 'settings'
+              ? 'Settings editor'
+              : 'Read-only dashboard'}
         </div>
       </div>
     </aside>
@@ -260,14 +268,18 @@ function AppShell() {
                 variant="outline"
                 className={cn(
                   'gap-1',
-                  view === 'assets'
+                  view === 'assets' || view === 'settings'
                     ? 'border-amber-200 bg-amber-50 text-amber-700'
                     : 'text-muted-foreground',
                 )}
               >
                 <Lock className="size-3" />
                 <span className="hidden sm:inline">
-                  {view === 'assets' ? 'Test Assets editable' : 'Read-only'}
+                  {view === 'assets'
+                    ? 'Test Assets editable'
+                    : view === 'settings'
+                      ? 'Settings editable'
+                      : 'Read-only'}
                 </span>
               </Badge>
             </div>
@@ -301,7 +313,10 @@ function AppShell() {
                 }
               />
             )}
-            {view === 'assets' && <TestAssetsPage />}
+            {view === 'assets' && (
+              <TestAssetsPage onOpenSettings={() => navigate('settings')} />
+            )}
+            {view === 'settings' && <SettingsPage />}
           </main>
         </div>
 

@@ -81,6 +81,7 @@ services:
       RATE_LIMIT_MCP_PER_MINUTE: ${RATE_LIMIT_MCP_PER_MINUTE:-120}
       RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-300}
       RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE: ${RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE:-30}
+      RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE: ${RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE:-30}
       BACKUP_DIR: /data/backups
     # Only persistent /data is writable; rootfs is read-only. No Docker socket, no app source mounts.
     volumes:

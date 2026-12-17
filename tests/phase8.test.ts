@@ -45,6 +45,7 @@ const ENV_KEYS = [
   'RATE_LIMIT_MCP_PER_MINUTE',
   'RATE_LIMIT_API_PER_MINUTE',
   'RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE',
+  'RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE',
   'UI_PASSWORD',
   'MCP_AUTH_TOKEN',
   'PI_PROVIDER_API_KEY',
@@ -107,6 +108,7 @@ describe('Phase 8 config validation and structured errors', () => {
     expect(defaults.rateLimitMcpPerMinute).toBe(120);
     expect(defaults.rateLimitApiPerMinute).toBe(300);
     expect(defaults.rateLimitTestAssetsWritesPerMinute).toBe(30);
+    expect(defaults.rateLimitSettingsWritesPerMinute).toBe(30);
 
     const configured = loadConfig({
       ...baseEnv,
@@ -117,6 +119,7 @@ describe('Phase 8 config validation and structured errors', () => {
       RATE_LIMIT_MCP_PER_MINUTE: '7',
       RATE_LIMIT_API_PER_MINUTE: '8',
       RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE: '9',
+      RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE: '11',
     });
     expect(configured.logLevel).toBe('debug');
     expect(configured.logFormat).toBe('pretty');
@@ -125,6 +128,7 @@ describe('Phase 8 config validation and structured errors', () => {
     expect(configured.rateLimitMcpPerMinute).toBe(7);
     expect(configured.rateLimitApiPerMinute).toBe(8);
     expect(configured.rateLimitTestAssetsWritesPerMinute).toBe(9);
+    expect(configured.rateLimitSettingsWritesPerMinute).toBe(11);
 
     expect(loadConfig({ ...baseEnv, TRUST_PROXY: 'loopback' }).trustProxy).toBe('loopback');
     expect(loadConfig({ ...baseEnv, TRUST_PROXY: 'false' }).trustProxy).toBe(false);
@@ -144,6 +148,9 @@ describe('Phase 8 config validation and structured errors', () => {
     expect(() =>
       loadConfig({ ...baseEnv, RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE: '1.5' }),
     ).toThrow(/RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE/);
+    expect(() =>
+      loadConfig({ ...baseEnv, RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE: '0' }),
+    ).toThrow(/RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE/);
   });
 
   it('standardizes HTTP API and MCP tool error envelopes, validation and redaction', async () => {
@@ -982,6 +989,7 @@ describe('Phase 8 observability, health and status', () => {
       mcp_per_minute: config.rateLimitMcpPerMinute,
       api_per_minute: config.rateLimitApiPerMinute,
       test_assets_writes_per_minute: config.rateLimitTestAssetsWritesPerMinute,
+      settings_writes_per_minute: config.rateLimitSettingsWritesPerMinute,
     });
     expect(status.logging).toMatchObject({ level: 'info', format: 'json' });
     expect(JSON.stringify(status)).not.toContain(config.uiPassword);

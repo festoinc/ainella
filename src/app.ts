@@ -4,6 +4,12 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { collectConfigSecretValues, redactConfigSecrets, type Config } from './config.js';
 import {
+  addAllowedHost,
+  buildAllowedHostsResponse,
+  deleteAllowedHost,
+  getEffectiveAllowedHosts,
+} from './allowedHosts.js';
+import {
   getArtifact,
   getArtifacts,
   getArtifactsPage,
@@ -228,6 +234,13 @@ export function createApp(deps: AppDeps): Express {
   const testAssetsWriteRateLimit = createRateLimitMiddleware({
     bucket: 'test-assets-writes',
     limit: config.rateLimitTestAssetsWritesPerMinute,
+    config,
+    limiter,
+    transport: 'api',
+  });
+  const settingsWriteRateLimit = createRateLimitMiddleware({
+    bucket: 'settings-writes',
+    limit: config.rateLimitSettingsWritesPerMinute,
     config,
     limiter,
     transport: 'api',
@@ -478,6 +491,7 @@ export function createApp(deps: AppDeps): Express {
           mcp_per_minute: config.rateLimitMcpPerMinute,
           api_per_minute: config.rateLimitApiPerMinute,
           test_assets_writes_per_minute: config.rateLimitTestAssetsWritesPerMinute,
+          settings_writes_per_minute: config.rateLimitSettingsWritesPerMinute,
         },
         logging: {
           level: config.logLevel,
@@ -776,7 +790,71 @@ export function createApp(deps: AppDeps): Express {
   });
 
   // -------------------------------------------------------------------------
-  // Test Assets configuration (the only writable dashboard area)
+  // Settings: UI-managed test asset allowed hosts (persisted in SQLite)
+  // -------------------------------------------------------------------------
+  const auditSettingsMutation = (
+    req: Request,
+    res: Response,
+    action: 'add' | 'delete',
+    host: string,
+  ) => {
+    const extended = req as Request & { authPrincipal?: string };
+    logger.info('Settings allowed hosts updated', {
+      event: 'settings_audit',
+      action,
+      resource: 'allowed_hosts',
+      host,
+      principal: extended.authPrincipal || 'ui',
+      requestId: res.locals.requestId,
+    });
+  };
+
+  app.get(
+    '/api/settings/allowed-hosts',
+    apiRateLimit,
+    asyncRoute(async (_req, res) => {
+      res.json(buildAllowedHostsResponse(db, config));
+    }),
+  );
+
+  app.post(
+    '/api/settings/allowed-hosts',
+    apiRateLimit,
+    settingsWriteRateLimit,
+    asyncRoute(async (req, res) => {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const host = (body as { host?: unknown }).host;
+      const before = new Set(buildAllowedHostsResponse(db, config).allowedHosts);
+      const updated = addAllowedHost(db, config, host);
+      const added = updated.allowedHosts.find((entry) => !before.has(entry)) || String(host);
+      auditSettingsMutation(req, res, 'add', added);
+      liveEvents.emit('settings');
+      res.json(updated);
+    }),
+  );
+
+  app.delete(
+    '/api/settings/allowed-hosts/:host',
+    apiRateLimit,
+    settingsWriteRateLimit,
+    asyncRoute(async (req, res) => {
+      const rawHost = req.params?.host;
+      if (typeof rawHost !== 'string') {
+        throw new AppError('VALIDATION_ERROR', 'Invalid host path parameter', {
+          details: { field: 'host' },
+        });
+      }
+      const previous = new Set(buildAllowedHostsResponse(db, config).allowedHosts);
+      const updated = deleteAllowedHost(db, config, rawHost);
+      const removed = [...previous].find((host) => !updated.allowedHosts.includes(host)) || rawHost;
+      auditSettingsMutation(req, res, 'delete', removed);
+      liveEvents.emit('settings');
+      res.json(updated);
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // Test Assets configuration (writable dashboard area)
   // -------------------------------------------------------------------------
   app.get(
     '/api/test-assets',
@@ -786,7 +864,7 @@ export function createApp(deps: AppDeps): Express {
         const configValue = readTestAssetsFile(
           config.testAssetsPath,
           true,
-          config.testAssetAllowedHosts,
+          getEffectiveAllowedHosts(config),
         );
         res.json(browserSafeTestAssets(configValue));
       } catch (error) {
@@ -814,9 +892,10 @@ export function createApp(deps: AppDeps): Express {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const candidate =
           body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
-        const validated = validateTestAssets(candidate, config.testAssetAllowedHosts);
+        const effectiveAllowedHosts = getEffectiveAllowedHosts(config);
+        const validated = validateTestAssets(candidate, effectiveAllowedHosts);
         const resolvedIssues = await validateTestAssetUrlsResolved(validated.assets, {
-          allowedHosts: config.testAssetAllowedHosts,
+          allowedHosts: effectiveAllowedHosts,
         });
         if (resolvedIssues.length > 0) {
           throw new TestAssetsValidationError(
@@ -827,7 +906,7 @@ export function createApp(deps: AppDeps): Express {
         const saved = writeTestAssetsFileAtomic(
           config.testAssetsPath,
           validated,
-          config.testAssetAllowedHosts,
+          effectiveAllowedHosts,
         );
         registerLogSecrets(collectCredentialValuesFromFile(config.testAssetsPath));
         liveEvents.emit('test-assets');
@@ -852,7 +931,7 @@ export function createApp(deps: AppDeps): Express {
     res.status(405).json({
       error: {
         code: 'METHOD_NOT_ALLOWED',
-        message: 'Dashboard API is read-only except /api/test-assets',
+        message: 'Dashboard API is read-only except /api/test-assets and /api/settings/allowed-hosts',
       },
     });
   });

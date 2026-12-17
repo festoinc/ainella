@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectConfigSecretValues, type Config } from './config.js';
+import { getEffectiveAllowedHosts } from './allowedHosts.js';
 import {
   AgentExecutionError,
   ArchitectExecutionError,
@@ -824,7 +825,7 @@ export class PiCliRunner implements AgentRunner {
       '';
     let testAssets = null as ReturnType<typeof readTestAssetsFile> | null;
     try {
-      testAssets = readTestAssetsFile(fallbackAssetsPath, false, this.config.testAssetAllowedHosts);
+      testAssets = readTestAssetsFile(fallbackAssetsPath, false, getEffectiveAllowedHosts(this.config));
     } catch {
       testAssets = null;
     }

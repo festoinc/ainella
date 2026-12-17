@@ -53,7 +53,7 @@ cp .env.production.example .env
 #   UI_PASSWORD (or UI_PASSWORD_FILE pointing to a mounted read-only file)
 #   MCP_AUTH_TOKEN (or MCP_AUTH_TOKEN_FILE)
 #   PI_PROVIDER_API_KEY (or PI_PROVIDER_API_KEY_FILE)
-#   TEST_ASSET_ALLOWED_HOSTS (explicit hosts for test_assets.yaml URLs)
+#   TEST_ASSET_ALLOWED_HOSTS (fresh-DB bootstrap allowlist; Settings UI is authoritative after first seed)
 docker compose -f docker-compose.prod.yml --env-file .env up -d
 docker compose -f docker-compose.prod.yml ps
 curl -fsS http://127.0.0.1:8787/healthz
@@ -61,9 +61,10 @@ curl -fsS http://127.0.0.1:8787/healthz
 
 Notes:
 
-- `docker-compose.prod.yml` contains only the manager service: no `build`, no `demo-app`, no demo seeds/credentials. It defaults `NODE_ENV=production`, `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, `UI_PASSWORD=`/`MCP_AUTH_TOKEN=`/`PI_PROVIDER_API_KEY=` empty and `TEST_ASSET_ALLOWED_HOSTS=` empty so startup fails until real configuration is supplied.
+- `docker-compose.prod.yml` contains only the manager service: no `build`, no `demo-app`, no demo seeds/credentials. It defaults `NODE_ENV=production`, `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, `UI_PASSWORD=`/`MCP_AUTH_TOKEN=`/`PI_PROVIDER_API_KEY=` empty and `TEST_ASSET_ALLOWED_HOSTS=` empty so a **fresh** database fails startup until real configuration is supplied. Once the database has a persisted `settings.allowed_hosts` row (seeded on first start or edited in Settings → Allowed Test Asset Hosts), the persisted setting is authoritative and `TEST_ASSET_ALLOWED_HOSTS` may remain empty across restarts.
 - The production startup guard refuses to start when `NODE_ENV=production` and demo defaults (`UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, `ALLOW_INSECURE_MCP=true`) are present unless `ALLOW_DEMO_MODE=true` is explicitly set. Never set `ALLOW_DEMO_MODE=true` in production.
 - Hardening matches Phase 7: `user: node`, `read_only: true`, `cap_drop: ALL`, `security_opt: no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node` (mode 1777 so non-root `node` can write Pi/cache state), persistent `manager-data:/data`, no Docker socket, and only the manager port published (default `127.0.0.1:8787`; set `MANAGER_BIND_ADDRESS=0.0.0.0` only if your proxy runs on another host and network policy restricts access).
+- Allowed hosts bootstrap: `TEST_ASSET_ALLOWED_HOSTS` only seeds the persisted `settings.allowed_hosts` setting when absent. Changes after initialization are made in the Settings tab and survive restarts; editing/compositing env later does not overwrite them. Malformed persisted settings fail startup clearly. The Settings add API rejects always-blocked metadata/link-local/unspecified/multicast IP literals and duplicate entries; deletion is blocked while a canonical `test_assets.yaml` asset still uses the host. Writes are protected by `RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE` (default 30) in addition to the API bucket.
 - Secret files must be readable by uid 1000 (`node`): e.g. `root:node` mode `0640` or owner `1000` mode `0400/0600`. Example mounts are in `docker-compose.prod.yml` comments; set `UI_PASSWORD_FILE=/run/secrets/ui_password`, `MCP_AUTH_TOKEN_FILE=/run/secrets/mcp_auth_token`, `PI_PROVIDER_API_KEY_FILE=/run/secrets/provider_api_key`.
 - Volume permissions: the named `manager-data` volume is chowned to `node` (uid 1000) in the image build; if you bind-mount a host directory instead, ensure it is writable by uid 1000 (`chown -R 1000:1000 /path/to/data`). Do not mount application source or the Docker socket.
 
@@ -75,7 +76,7 @@ Notes:
 | Image | local `build: .` | `ghcr.io/festoinc/ainella:latest` (or pinned) |
 | Demo opt-in | `ALLOW_DEMO_MODE=true`, `SEED_DEMO=true` | `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false` |
 | Credentials | demo defaults (`demo-password`, `demo-token`) | required real env/`_FILE` values |
-| Allowlist | demo hosts | explicit `TEST_ASSET_ALLOWED_HOSTS` |
+| Allowlist | demo bootstrap hosts | explicit bootstrap `TEST_ASSET_ALLOWED_HOSTS` (fresh DB) then Settings UI persisted hosts |
 | Persistent data | local/temporary named volume | production `manager-data:/data` (backed up) |
 
 ## 4. TLS reverse proxy and SSE
@@ -206,13 +207,13 @@ Enable with `systemctl enable --now ainella-backup.timer`. Copy/encrypt backup d
 
 ## 8. Schema migrations and rollback
 
-The manager tracks schema version in SQLite `PRAGMA user_version` (current version: 6; see `CURRENT_SCHEMA_VERSION`/`SCHEMA_VERSION_HISTORY` in `src/db.ts`). Migrations are forward-only and idempotent:
+The manager tracks schema version in SQLite `PRAGMA user_version` (current version: 7; see `CURRENT_SCHEMA_VERSION`/`SCHEMA_VERSION_HISTORY` in `src/db.ts`). Migration v7 adds the generic `settings` table (`settings_key_value`) used for persisted allowed hosts; v6→v7 upgrades preserve data and create the pre-migration snapshot first. Migrations are forward-only and idempotent:
 
 - New/empty DB initializes directly at the current version without a snapshot.
 - Opening an existing populated DB with `user_version < current` creates a consistent pre-migration snapshot at `<BACKUP_DIR>/pre-migration-v<from>-to-v<to>-<timestamp>.sqlite` (default `BACKUP_DIR` is `<dirname(DB_PATH)>/backups`, i.e. `/data/backups`) before any schema changes.
 - Snapshot failure aborts startup clearly before schema changes. Snapshot retention is bounded by `MIGRATION_BACKUP_RETENTION` (default 5, oldest pruned).
 - Pending steps run inside a transaction; on failure changes are rolled back and startup fails with a clear error naming the snapshot path. Refuses to open a DB from a newer unsupported schema version.
-- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets).
+- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets). On first startup after upgrading to v7, `settings.allowed_hosts` is seeded from `TEST_ASSET_ALLOWED_HOSTS` (or non-production demo default); existing persisted settings are not overwritten.
 
 Rollback policy is **restore the pre-migration snapshot** (or a full backup): stop the manager, copy the `pre-migration-*.sqlite` snapshot over `/data/manager.sqlite` (remove `-wal`/`-shm`), start the previous image version. The restore CLI can also restore a full backup directory. Take an on-demand backup before upgrades, especially before a version tag deployment.
 

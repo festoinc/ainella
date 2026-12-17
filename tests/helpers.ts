@@ -66,6 +66,7 @@ export function makeConfig(overrides: Partial<Config> = {}): { config: Config; d
     allowDemoMode: false,
     nodeEnv: 'test',
     testAssetAllowedHosts: [...DEFAULT_TEST_ASSET_ALLOWED_HOSTS],
+    testAssetAllowedHostsSource: 'env',
     dbPath: path.join(dir, 'manager.sqlite'),
     artifactsDir: path.join(dir, 'artifacts'),
     publicDir: path.resolve('public'),
@@ -106,6 +107,7 @@ export function makeConfig(overrides: Partial<Config> = {}): { config: Config; d
     rateLimitMcpPerMinute: 120,
     rateLimitApiPerMinute: 300,
     rateLimitTestAssetsWritesPerMinute: 30,
+    rateLimitSettingsWritesPerMinute: 30,
     ...overrides,
   };
   fs.mkdirSync(dir, { recursive: true });

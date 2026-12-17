@@ -601,6 +601,7 @@ describe('Phase 11 schema versioning and migrations', () => {
         'request_delivery_metadata',
         'request_idempotency',
         'test_run_stderr_duration',
+        'settings_key_value',
       ]),
     );
     expect(fs.existsSync(events[0].backupPath)).toBe(true);
@@ -630,6 +631,10 @@ describe('Phase 11 schema versioning and migrations', () => {
       migrated.prepare('PRAGMA table_info(test_runs)').all() as Array<{ name: string }>
     ).map((c) => c.name);
     expect(testRunColumns).toEqual(expect.arrayContaining(['stderr', 'duration_ms']));
+    const settingsTable = migrated
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='settings'")
+      .get() as { name?: string } | undefined;
+    expect(settingsTable?.name).toBe('settings');
     const oldVersionTable = migrated
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='project_description_versions'")
       .get();

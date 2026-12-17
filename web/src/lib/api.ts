@@ -201,6 +201,19 @@ export interface TestAssetsResponse {
   preview: string
 }
 
+export type AllowedHostsSource = 'settings' | 'env' | 'default'
+
+export interface AllowedHostsUsage {
+  host: string
+  assetIds: string[]
+}
+
+export interface AllowedHostsResponse {
+  allowedHosts: string[]
+  usage: AllowedHostsUsage[]
+  source: AllowedHostsSource
+}
+
 export interface ArtifactContentResponse {
   artifact: ArtifactRecord
   content: string
@@ -281,6 +294,7 @@ export interface SystemStatus {
     mcp_per_minute: number
     api_per_minute: number
     test_assets_writes_per_minute: number
+    settings_writes_per_minute?: number
   }
   logging?: {
     level: string
@@ -450,6 +464,23 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
     method: 'PUT',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  })
+  return parseResponse<T>(res)
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return parseResponse<T>(res)
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  const res = await fetch(path, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
   })
   return parseResponse<T>(res)
 }

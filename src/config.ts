@@ -16,7 +16,16 @@ export interface Config {
   allowInsecureMcp: boolean;
   allowDemoMode: boolean;
   nodeEnv: string;
+  /** Bootstrap allowlist from TEST_ASSET_ALLOWED_HOSTS (or non-production demo default). */
   testAssetAllowedHosts: string[];
+  /** Where testAssetAllowedHosts came from before settings initialization. */
+  testAssetAllowedHostsSource?: 'env' | 'default' | 'unset';
+  /**
+   * Optional live getter wired by the runtime after SQLite migrations/settings
+   * seeding. When present, all Test Assets/workspace validation paths read the
+   * current persisted settings value without restarting.
+   */
+  testAssetAllowedHostsProvider?: () => string[];
   dbPath: string;
   artifactsDir: string;
   publicDir: string;
@@ -57,6 +66,7 @@ export interface Config {
   rateLimitMcpPerMinute: number;
   rateLimitApiPerMinute: number;
   rateLimitTestAssetsWritesPerMinute: number;
+  rateLimitSettingsWritesPerMinute: number;
 }
 
 function numberEnv(value: string | undefined, fallback: number): number {
@@ -272,6 +282,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const allowDemoMode = boolEnv(env.ALLOW_DEMO_MODE, false);
   const rawAllowedHosts = (env.TEST_ASSET_ALLOWED_HOSTS ?? '').trim();
   let testAssetAllowedHosts: string[];
+  let testAssetAllowedHostsSource: 'env' | 'default' | 'unset';
   if (rawAllowedHosts) {
     try {
       testAssetAllowedHosts = parseAllowedHosts(rawAllowedHosts);
@@ -283,12 +294,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (testAssetAllowedHosts.length === 0) {
       throw new Error('Invalid TEST_ASSET_ALLOWED_HOSTS: at least one host entry is required');
     }
+    testAssetAllowedHostsSource = 'env';
   } else if (nodeEnv === 'production') {
-    throw new Error(
-      'TEST_ASSET_ALLOWED_HOSTS is required in production (comma-separated exact hosts or *.domain suffix entries)',
-    );
+    // The database may already contain a persisted allowed_hosts setting. A fresh
+    // production database with no persisted setting is rejected in createRuntime
+    // before ensureTestRepo, where DB state is known.
+    testAssetAllowedHosts = [];
+    testAssetAllowedHostsSource = 'unset';
   } else {
     testAssetAllowedHosts = [...DEFAULT_TEST_ASSET_ALLOWED_HOSTS];
+    testAssetAllowedHostsSource = 'default';
   }
 
   const dbPath = env.DB_PATH || path.join(root, 'data', 'manager.sqlite');
@@ -317,6 +332,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     30,
     'RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE',
   );
+  const rateLimitSettingsWritesPerMinute = positiveIntEnv(
+    env.RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE,
+    30,
+    'RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE',
+  );
   const config: Config = {
     port: numberEnv(env.PORT, 8787),
     uiUsername,
@@ -326,6 +346,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowDemoMode,
     nodeEnv,
     testAssetAllowedHosts,
+    testAssetAllowedHostsSource,
     dbPath,
     artifactsDir: env.ARTIFACTS_DIR || path.join(root, 'data', 'artifacts'),
     publicDir: env.PUBLIC_DIR || path.join(root, 'public'),
@@ -369,6 +390,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rateLimitMcpPerMinute,
     rateLimitApiPerMinute,
     rateLimitTestAssetsWritesPerMinute,
+    rateLimitSettingsWritesPerMinute,
   };
   validateProductionGuard(config);
   return config;
