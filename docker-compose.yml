@@ -1,0 +1,101 @@
+services:
+  demo-app:
+    build: ./fixtures/demo-app
+    expose:
+      - "3100"
+    environment:
+      PORT: "3100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  manager:
+    build: .
+    # Demo stack only: explicitly opt into demo defaults (never set this in production).
+    restart: unless-stopped
+    depends_on:
+      demo-app:
+        condition: service_healthy
+    user: "node"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: ${MANAGER_PIDS_LIMIT:-1024}
+    mem_limit: ${MANAGER_MEMORY_LIMIT:-2g}
+    cpus: ${MANAGER_CPUS:-2}
+    shm_size: ${MANAGER_SHM_SIZE:-1gb}
+    tmpfs:
+      - /tmp
+      - /home/node
+    # Only the manager UI/MCP port is published; demo-app stays internal to the compose network.
+    ports:
+      - "${MANAGER_PORT:-8787}:8787"
+    environment:
+      # Demo defaults are INSECURE and for local demo use only. Replace both in production.
+      # `_FILE` variants take precedence over the plain env values when set (e.g. Docker secrets).
+      NODE_ENV: ${NODE_ENV:-production}
+      ALLOW_DEMO_MODE: ${ALLOW_DEMO_MODE:-true}
+      UI_USERNAME: ${UI_USERNAME:-admin}
+      UI_PASSWORD: ${UI_PASSWORD:-demo-password}
+      UI_PASSWORD_FILE: ${UI_PASSWORD_FILE:-}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-demo-token}
+      MCP_AUTH_TOKEN_FILE: ${MCP_AUTH_TOKEN_FILE:-}
+      ALLOW_INSECURE_MCP: ${ALLOW_INSECURE_MCP:-false}
+      TEST_ASSET_ALLOWED_HOSTS: ${TEST_ASSET_ALLOWED_HOSTS:-demo-app,localhost,127.0.0.1}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      DELIVERY_MODE: ${DELIVERY_MODE:-local}
+      TEST_REPO_BASE_BRANCH: ${TEST_REPO_BASE_BRANCH:-main}
+      TEST_REPO_REMOTE_URL: ${TEST_REPO_REMOTE_URL:-}
+      TEST_REPO_SSH_KEY_PATH: ${TEST_REPO_SSH_KEY_PATH:-}
+      TEST_REPO_SSH_KNOWN_HOSTS_PATH: ${TEST_REPO_SSH_KNOWN_HOSTS_PATH:-}
+      GIT_SSH_COMMAND: ${GIT_SSH_COMMAND:-}
+      GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-Remote AI Manager}
+      GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-ai-manager@example.local}
+      PI_PROVIDER: ${PI_PROVIDER:-opencode-go}
+      PI_MODEL: ${PI_MODEL:-deepseek-v4.1-flash}
+      PI_PROVIDER_API_KEY: ${PI_PROVIDER_API_KEY:-}
+      PI_PROVIDER_API_KEY_FILE: ${PI_PROVIDER_API_KEY_FILE:-}
+      PI_WORKER_TIMEOUT_SECONDS: ${PI_WORKER_TIMEOUT_SECONDS:-1800}
+      PI_ARCHITECT_TIMEOUT_SECONDS: ${PI_ARCHITECT_TIMEOUT_SECONDS:-1800}
+      ARCHITECT_PROCESS_ATTEMPTS: ${ARCHITECT_PROCESS_ATTEMPTS:-2}
+      PI_SESSION_DIR: /data/pi-sessions
+      TEST_COMMAND: ${TEST_COMMAND:-npx playwright test}
+      TEST_TIMEOUT_SECONDS: ${TEST_TIMEOUT_SECONDS:-600}
+      TEST_ENV_KEYS: ${TEST_ENV_KEYS:-}
+      TEST_ENV_FILE: ${TEST_ENV_FILE:-}
+      TEST_REPO_PATH: /data/test-repo
+      TEST_REPO_TEMPLATE_PATH: /app/fixtures/demo-e2e
+      WORKSPACE_ROOT: /data/workspaces
+      REVIEW_WORKSPACE_ROOT: /data/review-workspaces
+      WORKER_CONCURRENCY: "1"
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_MCP_PER_MINUTE: ${RATE_LIMIT_MCP_PER_MINUTE:-120}
+      RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-300}
+      RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE: ${RATE_LIMIT_TEST_ASSETS_WRITES_PER_MINUTE:-30}
+      BACKUP_DIR: /data/backups
+    # Only persistent /data is writable; rootfs is read-only. No Docker socket, no app source mounts.
+    volumes:
+      - manager-data:/data
+      # Optional read-only SSH mount for DELIVERY_MODE=remote (never bake keys into the image):
+      # - ${SSH_DIR:-/root/.ssh}:/data/ssh:ro
+      # Then set TEST_REPO_SSH_KEY_PATH=/data/ssh/id_ed25519 and
+      # TEST_REPO_SSH_KNOWN_HOSTS_PATH=/data/ssh/known_hosts (key readable by container user node).
+      #
+      # Optional read-only secret files (Docker secrets / mounted files), for example:
+      # - ./secrets/ui_password:/run/secrets/ui_password:ro
+      # - ./secrets/mcp_auth_token:/run/secrets/mcp_auth_token:ro
+      # - ./secrets/provider_api_key:/run/secrets/provider_api_key:ro
+      # Then set UI_PASSWORD_FILE=/run/secrets/ui_password,
+      # MCP_AUTH_TOKEN_FILE=/run/secrets/mcp_auth_token,
+      # PI_PROVIDER_API_KEY_FILE=/run/secrets/provider_api_key (mode 0444 or readable by uid 1000).
+
+volumes:
+  manager-data:

@@ -1,0 +1,14 @@
+{
+  "name": "demo-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dedicated E2E test repository template for the Remote AI Manager demo",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@playwright/test": "1.66.0",
+    "yaml": "^2.9.1"
+  }
+}
