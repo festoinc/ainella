@@ -1,0 +1,27 @@
+name: GHCR image export
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull published manager image
+        run: docker pull ghcr.io/festoinc/ainella:latest
+      - name: Save compressed image archive
+        run: docker save ghcr.io/festoinc/ainella:latest | gzip -1 > "${RUNNER_TEMP}/ainella-latest.tar.gz"
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ainella-image
+          path: ${{ runner.temp }}/ainella-latest.tar.gz
+          compression-level: 0
+          retention-days: 1
