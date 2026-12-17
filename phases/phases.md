@@ -12,4 +12,6 @@
 | 8 | Production MCP & API | Done | Add validation, idempotency, pagination, structured errors, rate limits, observability and crash/restart recovery. |
 | 9 | Production UI & Operations | Done | Basic-auth UI, artifact/log viewers, SSE live updates with polling fallback, filtering/pagination and operational health views. |
 | 10 | Multi-Project Configuration | Done (no changes needed) | Single-project model intentionally retained. |
-| 11 | Deployment & Production Launch | Pending | Add CI/CD, production deployment, backups and migrations, load/failure testing, security review and launch checklist. |
+| 11 | Deployment & Production Launch | Done | Add CI/CD, production deployment, backups and migrations, load/failure testing, security review and launch checklist. |
+| 12 | Settings & UI-Managed Allowed Hosts | Planned | Add Settings tab and persistent add/delete of test-asset allowed hosts applied dynamically to validation and workspaces. |
+| 13 | Project Description Lifecycle | Planned | Add MCP read tool, rename save→update description tool/kind, and encourage saving important work discoveries to the main description. |
