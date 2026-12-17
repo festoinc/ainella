@@ -124,18 +124,34 @@ jobs:
       - name: Build and push hardened manager image
         if: github.event_name != 'pull_request'
         id: build-push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # Publish a plain Docker/OCI image manifest (no provenance/SBOM attestation index)
-          # so every Docker client/daemon can pull it, including older GHCR clients.
-          provenance: false
-          sbom: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/ainella
+        run: |
+          set -euo pipefail
+          tags=()
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then tags+=("--tag" "$tag"); fi
+          done <<< "${{ steps.meta.outputs.tags }}"
+          labels=()
+          while IFS= read -r label; do
+            if [ -n "$label" ]; then labels+=("--label" "$label"); fi
+          done <<< "${{ steps.meta.outputs.labels }}"
+          meta="$(mktemp)"
+          # Publish Docker schema2 media types (no OCI index/attestations) so all Docker
+          # clients/daemons can pull the image from public GHCR anonymously.
+          docker buildx build \
+            --push \
+            --provenance=false \
+            --sbom=false \
+            --output type=image,oci-mediatypes=false \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            "${tags[@]}" \
+            "${labels[@]}" \
+            --metadata-file "$meta" \
+            .
+          digest="$(node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const d=m['containerimage.digest']||'';if(!d)process.exit(1);process.stdout.write(d)" "$meta")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   cleanup:
     name: Prune old GHCR package versions

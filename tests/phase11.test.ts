@@ -1525,7 +1525,8 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(dockerJob.permissions).toMatchObject({ contents: 'read', packages: 'write' });
     expect(dockerJob.outputs.digest).toContain('steps.build-push.outputs.digest');
     const dockerText = JSON.stringify(dockerJob);
-    expect(dockerText).toContain('docker/build-push-action@v6');
+    expect(dockerText).toContain('docker buildx build');
+    expect(dockerText).toContain('oci-mediatypes=false');
     expect(dockerText).toContain("github.event_name == 'pull_request'");
     expect(dockerText).toContain('ghcr.io/${{ github.repository_owner }}/ainella');
     expect(dockerText).toContain('value=latest');
