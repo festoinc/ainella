@@ -17,7 +17,8 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim AS runtime
 
-LABEL org.opencontainers.image.licenses="Elastic-2.0"
+LABEL org.opencontainers.image.licenses="Elastic-2.0" \
+      org.opencontainers.image.authors="Anatolii Fesiuk"
 
 WORKDIR /app
 

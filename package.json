@@ -23,7 +23,7 @@
     "ghcr:cleanup": "node scripts/ghcr-cleanup.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Anatolii Fesiuk",
   "license": "Elastic-2.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -31,5 +31,6 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
   },
-  "license": "Elastic-2.0"
+  "license": "Elastic-2.0",
+  "author": "Anatolii Fesiuk"
 }

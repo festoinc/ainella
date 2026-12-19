@@ -74,4 +74,6 @@ More operational references:
 
 ## License
 
+Copyright © 2026 **Anatolii Fesiuk**.
+
 Ainella is source-available under the **Elastic License 2.0 (ELv2)**. See [LICENSE](LICENSE) for the full license text.
