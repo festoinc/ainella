@@ -838,6 +838,10 @@ describe('Phase 13 static usage guidance, docs and UI consistency', () => {
     expect(demoClient).not.toContain("submitAndWait('save_project_description'")
 
     const readme = fs.readFileSync(path.resolve('README.md'), 'utf8')
+    expect(readme).toContain('docs/INSTALLATION.md')
+    expect(readme).toContain('docs/TECH_DETAILS.md')
+    expect(readme).toContain('without letting your coding agent bend the tests')
+    const techDoc = fs.readFileSync(path.resolve('docs/TECH_DETAILS.md'), 'utf8')
     for (const fragment of [
       '## Project description lifecycle (Phase 13)',
       'get_project_description',
@@ -847,9 +851,9 @@ describe('Phase 13 static usage guidance, docs and UI consistency', () => {
       'project_description_update_rename',
       'Important business rules',
     ]) {
-      expect(readme).toContain(fragment)
+      expect(techDoc).toContain(fragment)
     }
-    expect(readme).not.toContain('current version 7')
+    expect(techDoc).not.toContain('current version 7')
 
     const deploymentDoc = fs.readFileSync(path.resolve('docs/PRODUCTION_DEPLOYMENT.md'), 'utf8')
     expect(deploymentDoc).toContain('current version: 8')

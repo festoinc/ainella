@@ -1661,7 +1661,12 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(readme).toContain('docs/PRODUCTION_DEPLOYMENT.md');
     expect(readme).toContain('docs/SECURITY_REVIEW.md');
     expect(readme).toContain('docs/LAUNCH_CHECKLIST.md');
-    expect(readme).toContain('ALLOW_DEMO_MODE');
+    expect(readme).toContain('docs/INSTALLATION.md');
+    expect(readme).toContain('docs/TECH_DETAILS.md');
+    const techDoc = fs.readFileSync(path.resolve('docs/TECH_DETAILS.md'), 'utf8');
+    expect(techDoc).toContain('ALLOW_DEMO_MODE');
+    const installationDoc = fs.readFileSync(path.resolve('docs/INSTALLATION.md'), 'utf8');
+    expect(installationDoc).toContain('ALLOW_DEMO_MODE');
 
     // Automated security/hardening check script passes in this repo.
     const securityModule = await import('../scripts/security-check.mjs');

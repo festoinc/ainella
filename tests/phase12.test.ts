@@ -876,11 +876,18 @@ describe('Phase 12 UI wiring, docs, env and Compose', () => {
     }
 
     const readme = fs.readFileSync(path.resolve('README.md'), 'utf8');
-    expect(readme).toMatch(/Settings tab & UI-managed allowed hosts/i);
-    expect(readme).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
-    expect(readme).toContain('current version 8');
-    expect(readme).toContain('settings.allowed_hosts');
-    expect(readme).toContain('not the apex');
+    expect(readme).toContain('docs/INSTALLATION.md');
+    expect(readme).toContain('docs/TECH_DETAILS.md');
+    const techDoc = fs.readFileSync(path.resolve('docs/TECH_DETAILS.md'), 'utf8');
+    expect(techDoc).toMatch(/Settings tab & UI-managed allowed hosts/i);
+    expect(techDoc).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
+    expect(techDoc).toContain('current version 8');
+    expect(techDoc).toContain('settings.allowed_hosts');
+    expect(techDoc).toContain('not the apex');
+    const installationDoc = fs.readFileSync(path.resolve('docs/INSTALLATION.md'), 'utf8');
+    expect(installationDoc).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
+    expect(installationDoc).toContain('TEST_ASSET_ALLOWED_HOSTS');
+    expect(installationDoc).toContain('*.therevpal.com');
 
     const securityDoc = fs.readFileSync(path.resolve('docs/SECURITY_REVIEW.md'), 'utf8');
     expect(securityDoc).toContain('current version 8');
