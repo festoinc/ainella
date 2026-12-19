@@ -1,23 +1,7 @@
 services:
-  demo-app:
-    build: ./fixtures/demo-app
-    expose:
-      - "3100"
-    environment:
-      PORT: "3100"
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   manager:
     build: .
-    # Demo stack only: explicitly opt into demo defaults (never set this in production).
     restart: unless-stopped
-    depends_on:
-      demo-app:
-        condition: service_healthy
     user: "node"
     read_only: true
     cap_drop:
@@ -32,22 +16,21 @@ services:
       # mode 1777 is required so non-root user node can create Pi/cache state under /home/node.
       - /tmp:mode=1777
       - /home/node:mode=1777
-    # Only the manager UI/MCP port is published; demo-app stays internal to the compose network.
+    # Only the manager UI/MCP port is published.
     ports:
       - "${MANAGER_PORT:-8787}:8787"
     environment:
-      # Demo defaults are INSECURE and for local demo use only. Replace both in production.
+      # Required secrets are intentionally empty by default; provide real values or *_FILE paths.
       # `_FILE` variants take precedence over the plain env values when set (e.g. Docker secrets).
       NODE_ENV: ${NODE_ENV:-production}
-      ALLOW_DEMO_MODE: ${ALLOW_DEMO_MODE:-true}
+      PROJECT_NAME: ${PROJECT_NAME:-My Project}
       UI_USERNAME: ${UI_USERNAME:-admin}
-      UI_PASSWORD: ${UI_PASSWORD:-demo-password}
+      UI_PASSWORD: ${UI_PASSWORD:-}
       UI_PASSWORD_FILE: ${UI_PASSWORD_FILE:-}
-      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-demo-token}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       MCP_AUTH_TOKEN_FILE: ${MCP_AUTH_TOKEN_FILE:-}
       ALLOW_INSECURE_MCP: ${ALLOW_INSECURE_MCP:-false}
-      TEST_ASSET_ALLOWED_HOSTS: ${TEST_ASSET_ALLOWED_HOSTS:-demo-app,localhost,127.0.0.1}
-      SEED_DEMO: ${SEED_DEMO:-true}
+      TEST_ASSET_ALLOWED_HOSTS: ${TEST_ASSET_ALLOWED_HOSTS:-}
       DELIVERY_MODE: ${DELIVERY_MODE:-local}
       TEST_REPO_BASE_BRANCH: ${TEST_REPO_BASE_BRANCH:-main}
       TEST_REPO_REMOTE_URL: ${TEST_REPO_REMOTE_URL:-}
@@ -69,7 +52,7 @@ services:
       TEST_ENV_KEYS: ${TEST_ENV_KEYS:-}
       TEST_ENV_FILE: ${TEST_ENV_FILE:-}
       TEST_REPO_PATH: /data/test-repo
-      TEST_REPO_TEMPLATE_PATH: /app/fixtures/demo-e2e
+      TEST_REPO_TEMPLATE_PATH: /app/fixtures/e2e-template
       WORKSPACE_ROOT: /data/workspaces
       REVIEW_WORKSPACE_ROOT: /data/review-workspaces
       WORKER_CONCURRENCY: "1"

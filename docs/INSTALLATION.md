@@ -1,9 +1,8 @@
 # Ainella — Installation Guide
 
-This guide covers every way to install and run Ainella and documents every environment variable in detail.
+This guide covers installing and running Ainella and documents every environment variable in detail.
 
-- **Just trying it out?** Use the [Docker demo](#1-docker-demo-quick-start) with a Pi provider key.
-- **Deploying for real?** Use the [production GHCR image + Docker Compose](#2-production-installation-public-ghcr-image) flow.
+- **Deploying for real?** Use the [production GHCR image + Docker Compose](#2-production-installation-public-ghcr-image) flow, or the local Compose stack with real secrets.
 - **Developing locally?** Use the [local source installation](#3-local-development-installation).
 - **Need architecture, MCP tools, security boundaries, delivery modes or internals?** See [Technical Details & Architecture](TECH_DETAILS.md).
 
@@ -20,13 +19,15 @@ This guide covers every way to install and run Ainella and documents every envir
 
 ---
 
-## 1. Docker demo quick start
+## 1. Docker Compose stack
 
-The demo stack runs two services: `manager` (Ainella) and an internal `demo-app` Notes API fixture.
+The repository Compose file runs a single hardened `manager` service. Secrets are intentionally empty in the template: provide real non-empty values or mount secret files.
 
 ```bash
-# from the repository root
-PI_PROVIDER_API_KEY=<your-pi-provider-key> docker compose up --build
+cp .env.example .env
+chmod 600 .env
+# Edit .env: set real UI_PASSWORD, MCP_AUTH_TOKEN, PI_PROVIDER_API_KEY and target allowlist.
+docker compose up --build
 ```
 
 Then open (your browser shows the native HTTP Basic Auth prompt):
@@ -36,16 +37,13 @@ Then open (your browser shows the native HTTP Basic Auth prompt):
 | Dashboard | <http://localhost:8787/ui> |
 | MCP endpoint | `http://localhost:8787/mcp` |
 | Health check (public) | <http://localhost:8787/healthz> |
-| Demo login | username `admin`, password `demo-password` (**insecure demo default**) |
-| Demo MCP bearer token | `demo-token` (**insecure demo default**) |
-| Demo target application | `http://demo-app:3100` on the internal Compose network only |
+| Login | `UI_USERNAME` / `UI_PASSWORD` from your environment |
+| MCP bearer token | `MCP_AUTH_TOKEN` from your environment |
+| Target application | Your configured test assets (internal or reachable hosts allowed by the allowlist) |
 
-The demo stack:
-- Initializes a demo E2E test repository, demo project/scenarios and test assets
-- Uses Playwright + Chromium already installed in the image
-- Sets `ALLOW_DEMO_MODE=true` explicitly (required for demo defaults in production mode)
+The stack includes Playwright + Chromium in the image, initializes the dedicated E2E test repository from the generic template, and creates one clean project on first start.
 
-Stop and remove demo data/volume:
+Stop and remove data/volume when needed:
 
 ```bash
 docker compose down -v
@@ -54,10 +52,10 @@ docker compose down -v
 To avoid a port conflict use another port:
 
 ```bash
-MANAGER_PORT=8788 PI_PROVIDER_API_KEY=<key> docker compose up --build
+MANAGER_PORT=8788 docker compose up --build
 ```
 
-> Demo credentials, `SEED_DEMO=true`, and `ALLOW_DEMO_MODE=true` are strictly for local evaluation. Never use them for an exposed deployment.
+> Never use shared or weak credentials on an exposed deployment. Secrets must be non-empty; production mode also rejects `ALLOW_INSECURE_MCP=true`.
 
 ---
 
@@ -85,13 +83,13 @@ Minimum required values to start a **fresh** production database:
 
 | Variable | Notes |
 | --- | --- |
-| `UI_PASSWORD` (or `UI_PASSWORD_FILE`) | Strong dashboard/API Basic Auth password (never `demo-password`) |
-| `MCP_AUTH_TOKEN` (or `MCP_AUTH_TOKEN_FILE`) | Strong MCP bearer token (never `demo-token`) |
+| `UI_PASSWORD` (or `UI_PASSWORD_FILE`) | Strong dashboard/API Basic Auth password (required, non-empty) |
+| `MCP_AUTH_TOKEN` (or `MCP_AUTH_TOKEN_FILE`) | Strong MCP bearer token (required, non-empty) |
 | `PI_PROVIDER_API_KEY` (or `PI_PROVIDER_API_KEY_FILE`) | Your Pi provider key |
-| `TEST_ASSET_ALLOWED_HOSTS` | Bootstrap allowlist for a fresh DB, e.g. `demo-app,localhost,127.0.0.1,*.therevpal.com` (see below) |
+| `TEST_ASSET_ALLOWED_HOSTS` | Bootstrap allowlist for a fresh DB, e.g. `localhost,127.0.0.1,*.example.com` (see below) |
 | `NODE_ENV=production` | Default in `.env.production.example` |
-| `ALLOW_DEMO_MODE=false` | Keep false in production |
-| `SEED_DEMO=false` | Keep false in production |
+| `PROJECT_NAME` | Optional name for the single bootstrapped project (default `My Project`) |
+| `ALLOW_INSECURE_MCP=false` | Keep false in production |
 
 Recommended/important optional settings:
 - `MANAGER_IMAGE` (default `ghcr.io/festoinc/ainella:latest`)
@@ -122,54 +120,30 @@ PI_PROVIDER_API_KEY_FILE=/run/secrets/provider_api_key
 
 File permissions: readable by container user `node` (uid 1000), e.g. `root:node` mode `0640` or uid 1000 mode `0400`/`0600`. For any secret variable, `*_FILE` takes precedence over the plain value; trailing CR/LF is trimmed; missing/empty/read errors fail startup clearly without leaking contents.
 
-### 2.3 First-run project bootstrap (single-project model)
+### 2.3 Clean first-run project bootstrap (single-project model)
 
-Ainella currently manages one project. On a **brand-new** production database with `SEED_DEMO=false`, the manager creates schema tables but has no project record, so MCP job tools will return `NOT_FOUND` until the project is bootstrapped.
+Ainella manages one project. On startup, if the database has no project, the manager creates one clean project named by `PROJECT_NAME` (default `My Project`) with:
+- empty description and no scenarios, requests, test runs or artifacts;
+- clean config defaults: `defaultBranch: "main"`, `testCommand` from `TEST_COMMAND`, `testTimeoutSeconds` from `TEST_TIMEOUT_SECONDS`, `testEnvKeys: []`.
 
-Run the bundled CLI once to initialize the single project (the stock seeder creates a demo project/scenarios that you can clean up immediately afterward):
-
-```bash
-# One-off bootstrap using the production image and manager-data volume.
-# ALLOW_DEMO_MODE/SEED_DEMO are overridden only for this one-off command.
-docker compose -f docker-compose.prod.yml --env-file .env run --rm --no-deps \
-  -e ALLOW_DEMO_MODE=true -e SEED_DEMO=true \
-  --entrypoint node manager dist/cli.js
-```
-
-Then start the manager normally:
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env up -d
-docker compose -f docker-compose.prod.yml ps
-curl -fsS http://127.0.0.1:8787/healthz
-curl -fsS http://127.0.0.1:8787/api/status -u "$UI_USERNAME:$UI_PASSWORD"
-```
-
-Clean up demo scenarios and set your real project context through MCP (examples):
-- `list_scenarios` → `delete_scenarios` for the seeded demo scenarios
-- `update_project_description` with your team's plain-language project notes
-- Configure your real target assets in **Test Assets** (see below)
-
-> Current single-project limitation: the bootstrapped project record is named `Demo Notes API` and project name/config are not editable through MCP/UI in this version. Seeded demo scenarios can be removed with `delete_scenarios`; seeded historical requests, test runs and artifacts remain in the database unless you start from a clean bootstrapped database. Existing deployments keep their data. See [Technical Details](TECH_DETAILS.md) for project/config internals.
-
-If you already have a persistent `/data` volume with a project, skip this bootstrap.
+Existing databases are left untouched; no cleanup migration is required. Configure project context through MCP (`update_project_description` / `get_project_description`) and target assets through **Test Assets**.
 
 ### 2.4 First-run allowed hosts bootstrap
 
 Allowed test-asset hosts are persisted in SQLite and managed in the dashboard **Settings** tab after initialization. For a fresh database:
 
 1. Set a non-empty `TEST_ASSET_ALLOWED_HOSTS` in `.env` before the first start.
-2. The default E2E template contains `test_assets.yaml` URLs on `demo-app` / `localhost` / `127.0.0.1`. On a fresh first start, either:
-   - include those hosts plus your real target hosts in the bootstrap value, e.g.:
+2. Canonical `test_assets.yaml` starts empty (`version: 1`, `assets: []`), so no default assets are preconfigured. On first start either:
+   - include your real target hosts in the bootstrap value, e.g.:
      ```dotenv
-     TEST_ASSET_ALLOWED_HOSTS=demo-app,localhost,127.0.0.1,*.therevpal.com
+     TEST_ASSET_ALLOWED_HOSTS=localhost,127.0.0.1,*.example.com
      ```
-     then update Test Assets to your real URLs and remove unused hosts in **Settings** after startup; **or**
-   - provide a custom `TEST_REPO_TEMPLATE_PATH` whose default `test_assets.yaml` uses only your target hosts and set the bootstrap allowlist to those hosts.
+     then add your target assets in **Test Assets**; or
+   - provide a custom `TEST_REPO_TEMPLATE_PATH` whose default `test_assets.yaml` uses only hosts covered by your bootstrap allowlist.
 
 Wildcard rules:
-- Exact entries match only that host, e.g. `demo-stable.therevpal.com`, `localhost`, `127.0.0.1`.
-- `*.therevpal.com` matches subdomains such as `demo-stable.therevpal.com`, but **not** apex `therevpal.com`; add the apex separately if required.
+- Exact entries match only that host, e.g. `app.example.com`, `localhost`, `127.0.0.1`.
+- `*.example.com` matches subdomains such as `app.example.com`, but **not** apex `example.com`; add the apex separately if required.
 - Once initialized, the persisted Settings value is authoritative. Changing `TEST_ASSET_ALLOWED_HOSTS` later never overwrites user-managed hosts; add/delete them in **Settings → Allowed Test Asset Hosts**.
 - A host currently used by a canonical `test_assets.yaml` asset cannot be deleted until the asset URL is changed.
 - Link-local/cloud-metadata/unspecified/multicast IP addresses are always rejected; URLs with embedded credentials are rejected.
@@ -190,7 +164,7 @@ Verify:
 
 Configure the application under test:
 1. Open **Test Assets** and save your UI/API URLs and runtime credentials (stored in `test_assets.yaml`; never commit it).
-2. Open **Settings → Allowed Test Asset Hosts** to manage allowlisted hosts (add wildcard/exact entries, remove unused demo hosts). Changes apply immediately to validation and new workspace preparation.
+2. Open **Settings → Allowed Test Asset Hosts** to manage allowlisted hosts (add wildcard/exact entries, remove unused hosts). Changes apply immediately to validation and new workspace preparation.
 3. Optionally set your project context with the `update_project_description` MCP tool and read it with `get_project_description`.
 
 ### 2.6 TLS reverse proxy (required for production)
@@ -288,19 +262,19 @@ Start by calling `how_to_use_this_app` for the static managerial usage guide. Ty
 
 ## 3. Local development installation
 
-Requirements: Node.js 24, npm, git, Playwright dependencies installed via the fixture repo (or Docker).
+Requirements: Node.js 24, npm, git, Playwright dependencies installed via the template repo (or Docker).
 
 ```bash
 npm ci
 npm --prefix web ci
-npm --prefix fixtures/demo-e2e ci
-npm --prefix fixtures/demo-e2e exec playwright install chromium
+npm --prefix fixtures/e2e-template ci
+npm --prefix fixtures/e2e-template exec playwright install chromium
 ```
 
 Copy `.env.example` to `.env` and set at least:
 - `UI_PASSWORD`, `MCP_AUTH_TOKEN` (or `*_FILE` equivalents)
 - `PI_PROVIDER_API_KEY`
-- `TEST_ASSET_ALLOWED_HOSTS` (initial bootstrap; default demo hosts work with the demo fixture)
+- `TEST_ASSET_ALLOWED_HOSTS` (initial bootstrap; default localhost/127.0.0.1 or your target hosts)
 
 Run:
 
@@ -316,12 +290,11 @@ Useful commands:
 - `npm run typecheck`
 - `npm test` (deterministic fake Pi, local bare git repos, no real provider/network calls)
 - `npm run build` (server build + dashboard build into `public/`)
-- `npm --prefix fixtures/demo-e2e test` (fixture Playwright tests; requires Playwright browser install)
-- `npm run demo:client` (interactive demo MCP client: plan → create test → get/update project description)
+- `npm --prefix fixtures/e2e-template test` (template Playwright sanity test; requires Playwright browser install)
 - `node scripts/security-check.mjs`
 - `scripts/ci.sh` (core local CI; add `--with-docker` to also validate Compose/Docker build)
 
-`.env.example` is a development/demo template with insecure demo credentials; never expose it directly.
+`.env.example` contains empty secret placeholders; fill in real values locally and never expose it directly.
 
 ---
 
@@ -333,13 +306,14 @@ All configuration is environment-based. Defaults below reflect the code defaults
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `NODE_ENV` | unset | `production` enables the production demo-default startup guard and stricter allowlist bootstrap validation. Demo Compose runs with `NODE_ENV=production` + `ALLOW_DEMO_MODE=true`. |
+| `NODE_ENV` | unset | `production` enables the production startup guard (rejects `ALLOW_INSECURE_MCP=true` and empty secrets) and stricter allowlist bootstrap validation. |
+| `PROJECT_NAME` | `My Project` | Name of the clean single project created when the database has no project yet. Existing project data is not modified. |
 | `PORT` | `8787` | Manager HTTP port inside the container/host process. |
 | `DB_PATH` | `./data/manager.sqlite` (container: `/data/manager.sqlite`) | SQLite database file. |
 | `ARTIFACTS_DIR` | `./data/artifacts` (container: `/data/artifacts`) | Worker/architect artifact storage (Pi logs, results, reviews, test output, raw Playwright reports). |
 | `PUBLIC_DIR` | `./public` (container: `/app/public`) | Built dashboard static assets served by the manager. |
 | `TEST_REPO_PATH` | `./data/test-repo` (container: `/data/test-repo`) | Dedicated E2E test repository: initialized from template in local mode, cloned/fetched in remote mode. |
-| `TEST_REPO_TEMPLATE_PATH` | `./fixtures/demo-e2e` (container: `/app/fixtures/demo-e2e`) | E2E repository template with Playwright test helpers and default test assets. |
+| `TEST_REPO_TEMPLATE_PATH` | `./fixtures/e2e-template` (container: `/app/fixtures/e2e-template`) | Generic E2E repository template with Playwright test helpers; canonical `test_assets.yaml` is generated empty on initialization. |
 | `TEST_ASSETS_PATH` | `<TEST_REPO_PATH>/test_assets.yaml` | Canonical `test_assets.yaml` location (usually left at default). |
 | `WORKSPACE_ROOT` | `./data/workspaces` (container: `/data/workspaces`) | Per-request worker worktrees. |
 | `REVIEW_WORKSPACE_ROOT` | `./data/review-workspaces` (container: `/data/review-workspaces`) | Disposable detached architect review worktrees. |
@@ -349,7 +323,6 @@ All configuration is environment-based. Defaults below reflect the code defaults
 | `WORKER_CONCURRENCY` | `1` | Fixed at 1: exactly one job runs at a time; other values are not supported. |
 | `WORKER_POLL_MS` | `300` | Queue polling interval in milliseconds when idle. |
 | `MAX_ATTEMPTS` | `3` | Maximum worker attempts for `changes_requested` and retryable worker errors. |
-| `SEED_DEMO` | `true` in `.env.example`; `false` in production template | Seeds a demo project/scenarios on an empty DB when true. See project bootstrap section. Ignored if a project already exists. |
 | `PI_COMMAND` | `pi` | Pi CLI executable. Normally leave as `pi` in the image; tests use a fake executable override. |
 | `BACKUP_DIR` | `<dirname(DB_PATH)>/backups` (`/data/backups` in production) | Destination for backup archives and pre-migration snapshots. |
 | `BACKUP_RETENTION` | `7` | Number of timestamped backups retained (pruned only after a successful new backup). |
@@ -360,13 +333,12 @@ All configuration is environment-based. Defaults below reflect the code defaults
 | Variable | Default | Description |
 | --- | --- | --- |
 | `UI_USERNAME` | `admin` | Dashboard/HTTP Basic Auth username. Must not contain `:`. |
-| `UI_PASSWORD` | required | Dashboard/`/api/*` Basic Auth password; non-empty required. Demo Compose uses insecure `demo-password`. |
+| `UI_PASSWORD` | required | Dashboard/`/api/*` Basic Auth password; non-empty required. |
 | `UI_PASSWORD_FILE` | empty | Optional file containing the UI password (takes precedence over `UI_PASSWORD`; trailing newline trimmed). |
 | `MCP_AUTH_TOKEN` | required | Single MCP bearer token; non-empty required unless `ALLOW_INSECURE_MCP=true` (dev only). |
 | `MCP_AUTH_TOKEN_FILE` | empty | Optional file containing the MCP token (precedence over `MCP_AUTH_TOKEN`). |
-| `ALLOW_INSECURE_MCP` | `false` | Dev-only escape hatch allowing empty MCP token; rejected by production guard. Never enable in production. |
-| `ALLOW_DEMO_MODE` | `false` | Explicit demo opt-in. When `NODE_ENV=production` and false, startup rejects `UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, and `ALLOW_INSECURE_MCP=true`. Demo Compose sets `true`; production must keep `false`. |
-| `TEST_ASSET_ALLOWED_HOSTS` | dev demo hosts `demo-app,localhost,127.0.0.1`; empty in production template | Comma-separated exact hosts/IPs and `*.domain` wildcard suffixes (wildcards match subdomains only, not apex). **Bootstrap only:** seeds persisted `settings.allowed_hosts` when absent; after initialization manage hosts in **Settings → Allowed Test Asset Hosts**; env changes never overwrite persisted hosts. Fresh production DB requires a non-empty bootstrap value; existing DB with persisted hosts can start with it empty. |
+| `ALLOW_INSECURE_MCP` | `false` | Dev-only escape hatch allowing empty MCP token; rejected by the production guard. Never enable in production. |
+| `TEST_ASSET_ALLOWED_HOSTS` | non-production fallback `localhost,127.0.0.1`; empty in production template | Comma-separated exact hosts/IPs and `*.domain` wildcard suffixes (wildcards match subdomains only, not apex). **Bootstrap only:** seeds persisted `settings.allowed_hosts` when absent; after initialization manage hosts in **Settings → Allowed Test Asset Hosts**; env changes never overwrite persisted hosts. Fresh production DB requires a non-empty bootstrap value; existing DB with persisted hosts can start with it empty. |
 | `TRUST_PROXY` | `false` | Express `trust proxy` setting: `false`, `true`, hop count (`1`), `loopback`/`linklocal`/`uniquelocal`, or IP/CIDR list. Affects rate-limit client IP detection behind a reverse proxy. Production template uses `loopback`. |
 | `RATE_LIMIT_ENABLED` | `true` | Enables in-memory per-minute rate limits (set `false` only for local tests/dev). |
 | `RATE_LIMIT_MCP_PER_MINUTE` | `120` | Per-client `/mcp` request limit per minute. |
@@ -454,7 +426,7 @@ The single project's `config_json` supports:
 1. Health endpoint returns `ok`; `/healthz` is public, everything else requires auth.
 2. Dashboard accessible with strong `UI_USERNAME`/`UI_PASSWORD`; MCP accessible with strong bearer token.
 3. Pi provider key configured and worker enabled; test with `how_to_use_this_app` then a managerial scenario request (e.g. “do a positive and negative login flow”).
-4. Test Assets configured with real target URL(s) and runtime credentials; Settings allowed hosts contains required exact/wildcard entries and no obsolete demo hosts.
+4. Test Assets configured with real target URL(s) and runtime credentials; Settings allowed hosts contains required exact/wildcard entries.
 5. Project context saved/read via `update_project_description` / `get_project_description`.
 6. HTTPS reverse proxy configured; `TRUST_PROXY` set; SSE buffering disabled for `/api/stream`.
 7. Backup command tested and an off-host encrypted backup scheduled; restore dry-run verified.

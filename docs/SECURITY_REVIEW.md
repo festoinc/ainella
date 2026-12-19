@@ -1,6 +1,6 @@
 # Security Review — Remote AI Manager
 
-This review covers the single-host manager deployment through Phase 13 (production MCP/API, UI, Settings-managed allowed hosts, worker isolation, delivery, backup/restore, migrations, image publishing and launch guardrails). It is an engineering threat model and control checklist, not a third-party penetration test or container vulnerability scan.
+This review covers the single-host manager deployment through Phase 14 (production MCP/API, UI, Settings-managed allowed hosts, worker isolation, delivery, backup/restore, migrations, image publishing and launch guardrails). It is an engineering threat model and control checklist, not a third-party penetration test or container vulnerability scan.
 
 ## 1. Assets and sensitivity
 
@@ -44,7 +44,7 @@ This review covers the single-host manager deployment through Phase 13 (producti
 
 - **Authentication/authorization:** `/mcp` single bearer token (constant-time hash comparison, `WWW-Authenticate: Bearer`), dashboard/static/`/api/*` Basic Auth (`WWW-Authenticate: Basic`), public `/healthz` only; no unauthenticated write path.
 - **Secret handling:** `UI_PASSWORD_FILE`, `MCP_AUTH_TOKEN_FILE`, `PI_PROVIDER_API_KEY_FILE` precedence with trailing newline trim; unreadable/empty files fail without content; secrets redacted from structured logs, errors, events, artifacts, test reports, API responses and child environments. Production template has empty placeholders only; no secrets baked into image.
-- **Production demo-default guard:** `NODE_ENV=production` with `ALLOW_DEMO_MODE` unset/false rejects `UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, `ALLOW_INSECURE_MCP=true` at config/runtime startup with safe messages naming offending settings. Demo Compose opts in explicitly; production Compose defaults to false.
+- **Production startup guard:** `NODE_ENV=production` rejects `ALLOW_INSECURE_MCP=true` and empty `UI_PASSWORD`/`MCP_AUTH_TOKEN` at config/runtime startup with safe messages naming offending settings only. There is no mode that bypasses real secret and explicit allowed-host bootstrap requirements. Both local and production Compose files use empty secret placeholders and require real values.
 - **Input/API hardening:** structured error envelopes, body size limits, query/path/schema validation, pagination cursors, idempotency conflict handling, in-memory rate limits for MCP/API/Test Assets/Settings writes with `TRUST_PROXY` support, security headers/Basic/Bearer challenges.
 - **Settings/allowed hosts:** authenticated `GET/POST/DELETE /api/settings/allowed-hosts` with canonicalization, duplicate/blocked-IP validation, in-use `CONFLICT`, dedicated write rate limit, structured `settings_audit` logs (no secrets) and SSE `settings` refresh hints. Persisted `settings` table (schema v7+) is authoritative; malformed values fail clearly; fresh production DBs require bootstrap env.
 - **SSRF / test assets:** allowlist enforcement on save, canonical read/startup and workspace copy; blocks userinfo, metadata/link-local/loopback unless explicitly allowed, DNS-resolution checks where feasible.
@@ -53,7 +53,8 @@ This review covers the single-host manager deployment through Phase 13 (producti
 - **Backups/restore:** online SQLite snapshot (`VACUUM INTO` from read-only connection) + artifacts + test-repo (incl. `test_assets.yaml`), excludes workspaces/review-workspaces/pi-sessions (and `node_modules`), manifest with schema version/file hashes/sizes + checksum, bounded retention default 7 pruned only after success, restore verify/manifest/checksum/dry-run/active-lock check/safety snapshot/integrity/schema verify. Logs never include file contents or credentials.
 - **Migrations:** versioned forward-only migrations with pre-migration snapshot + retention, transactional apply, failure rollback + clear startup error with snapshot path. Schema v8 rewrites historical `save_project_description` request kinds/idempotency tool metadata to `update_project_description` in place while preserving data/reviews/artifacts and uniqueness.
 - **Project description lifecycle (Phase 13):** read-only MCP `get_project_description` (no arguments, no request/event side effects) returns only the current single project's description/content/timestamps (no config/secrets/paths; structured `NOT_FOUND` when no project); `update_project_description` requires plain-language `raw_input` validation, queues worker + architect review, replaces the single latest-only description only on approval, and keeps idempotency/conflict/error semantics. The old tool is removed and historical rows migrate safely. Usage guidance directs managers to record important discoveries in plain language and never include credentials, selectors/routes, test code or technical implementation steps.
-- **CI/security automation:** Actions verify (Node 24 typecheck/tests/build), advisory `npm audit --omit=dev --audit-level=high`, Docker build/PR hardened smoke, GHCR publish on main/tags/dispatch, testable cleanup script, `scripts/ci.sh`, `scripts/security-check.mjs`, deterministic Phase 11 load/failure tests.
+- **Clean bootstrap and legacy-asset guard:** first startup creates one neutral single project from `PROJECT_NAME` (default `My Project`) with an empty description and no scenarios/requests/runs/artifacts, unless a project already exists; canonical `test_assets.yaml` defaults to `version: 1, assets: []`. Test Assets host fallback is `localhost,127.0.0.1`; production still requires an explicit bootstrap allowlist on a fresh DB. `scripts/security-check.mjs` fails if legacy fixture paths, seed/mode identifiers, default credentials, or removed UI labels return, and `tests/phase14.test.ts` guards the same regression surface.
+- **CI/security automation:** Actions verify (Node 24 typecheck/tests/build), advisory `npm audit --omit=dev --audit-level=high`, Docker build/PR hardened smoke with temporary generic values, GHCR publish on main/tags/dispatch, testable cleanup script, `scripts/ci.sh`, `scripts/security-check.mjs`, deterministic Phase 11 load/failure tests.
 
 ## 4. Residual risks and limitations
 
@@ -72,7 +73,7 @@ This review covers the single-host manager deployment through Phase 13 (producti
 
 ## 5. Review checklist
 
-- [ ] `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, real `UI_PASSWORD` and `MCP_AUTH_TOKEN` provided via env or read-only `_FILE`.
+- [ ] `NODE_ENV=production`, `ALLOW_INSECURE_MCP=false`, real non-empty `UI_PASSWORD` and `MCP_AUTH_TOKEN` provided via env or read-only `_FILE`.
 - [ ] TLS reverse proxy configured; only localhost manager port exposed by Compose; HTTP→HTTPS redirect; SSE buffering disabled.
 - [ ] Allowed hosts minimal and compatible with canonical `test_assets.yaml`: fresh production DB seeded from explicit `TEST_ASSET_ALLOWED_HOSTS`; existing DB with persisted Settings hosts may leave env empty; wildcards match subdomains only (not apex).
 - [ ] SSH key/known_hosts mounted read-only with restrictive permissions (key mode 600/uid 1000 or root:node 640); never baked into image.

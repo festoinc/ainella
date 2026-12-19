@@ -254,7 +254,7 @@ function buildResult() {
       description: {
         content: {
           summary: 'Fake Pi structured description',
-          goals: ['Describe the demo project'],
+          goals: ['Describe the test project'],
           stack: ['Node.js'],
           constraints: ['No credentials in logs'],
           testStrategy: 'Run npx playwright test',
@@ -439,7 +439,7 @@ function buildArchitectReview(action) {
   const review = { verdict, summary, findings };
   if (action.leakSecret) {
     const secrets = readSecrets();
-    const secret = secrets[0] || 'demo-secret';
+    const secret = secrets[0] || 'test-secret';
     review.summary = `${review.summary} leaked=${secret}`;
   }
   if (action.rawReview !== undefined) return action.rawReview;

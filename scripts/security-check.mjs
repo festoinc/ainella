@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
  * Automated security/hardening guard:
- *  - scans source/config/workflow files for high-confidence committed secrets/private keys
- *  - ensures the production template has no demo defaults/secrets
- *  - asserts Dockerfile + demo/prod Compose hardening fields
- *  - asserts the production demo-default guard is covered in source/tests
+ *  - scans tracked shipped files for high-confidence committed secrets/private keys
+ *  - ensures the production template has placeholders only and requires real configuration
+ *  - asserts Dockerfile + local/prod Compose hardening fields
+ *  - asserts the production production-mode guard is implemented and covered by tests
+ *  - fails if forbidden legacy fixtures, seed files, modes or identifiers reappear
  * Prints only file paths and rule names, never secret contents.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
@@ -26,6 +28,40 @@ const SCAN_FILES = [
 ];
 const SKIP_FILES = new Set(['scripts/security-check.mjs']);
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.yml', '.yaml', '.sh', '.md', '.example', '.env', '']);
+
+const FORBIDDEN_PATHS = [
+  'fixtures/demo-app',
+  'fixtures/demo-e2e',
+  'scripts/demo-client.mjs',
+  'src/seed.ts',
+  'src/cli.ts',
+  'tests/demo.test.ts',
+];
+const FORBIDDEN_TEXT_PATTERNS = [
+  {
+    name: 'legacy-seed/mode-identifier',
+    re: /\b(?:SEED_DEMO|ALLOW_DEMO_MODE)\b/i,
+  },
+  {
+    name: 'legacy-credentials',
+    re: /demo-password|demo-token/i,
+  },
+  {
+    name: 'legacy-project/fixture-identifier',
+    re: /prj_demo_notes|demo-app|demo-e2e|demo-client|demo-ui|demo-api|Demo Notes|Demo default/i,
+  },
+  {
+    name: 'legacy-demo-wording',
+    re: /\bdemo\b|demo[-_]/i,
+  },
+];
+// Narrowly scoped exceptions: the guard defines the patterns, its dedicated
+// regression test asserts the guard, and the removal plan documents the work.
+const DEMO_GUARD_ALLOWLIST = new Set([
+  'scripts/security-check.mjs',
+  'tests/phase14.test.ts',
+  'phases/phase_14_remove_demo.md',
+]);
 
 const SECRET_PATTERNS = [
   {
@@ -79,6 +115,30 @@ function walk(dirRel, out) {
   }
 }
 
+function trackedFiles() {
+  const result = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' });
+  if (result.status === 0 && (result.stdout || '').trim()) {
+    return (result.stdout || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => Boolean(line) && fs.existsSync(path.join(ROOT, line)));
+  }
+  const files = [];
+  for (const dir of ['src', 'scripts', '.github', 'docs', 'web/src', 'tests', 'phases', 'public', 'fixtures']) {
+    walk(dir, files);
+  }
+  for (const file of [...SCAN_FILES, 'README.md']) if (exists(file)) files.push(file);
+  return files;
+}
+
+function isTextFile(relPath) {
+  const ext = path.extname(relPath).toLowerCase();
+  if (['.woff2', '.woff', '.ttf', '.otf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.wasm'].includes(ext)) {
+    return false;
+  }
+  return CODE_EXTENSIONS.has(ext) || ext === '.html' || ext === '.css' || ext === '.svg' || ext === '';
+}
+
 function scanFiles() {
   const files = [];
   for (const dir of SCAN_DIRS) walk(dir, files);
@@ -102,6 +162,40 @@ function scanFiles() {
   notes.push(`scanned ${files.length} source/config/doc file(s) for high-confidence secret patterns`);
 }
 
+function checkNoLegacyDemoContent() {
+  const tracked = trackedFiles();
+  const trackedSet = new Set(tracked);
+  for (const forbidden of FORBIDDEN_PATHS) {
+    if (exists(forbidden)) {
+      fail('no-legacy-demo', `forbidden path present: ${forbidden}`);
+    }
+  }
+  if (!exists('fixtures/e2e-template/package.json')) {
+    fail('no-legacy-demo', 'generic E2E template fixtures/e2e-template is missing');
+  }
+  if (exists('fixtures/e2e-template/test_assets.yaml')) {
+    fail('no-legacy-demo', 'fixtures/e2e-template/test_assets.yaml must not be shipped');
+  }
+  let scanned = 0;
+  for (const rel of tracked) {
+    if (DEMO_GUARD_ALLOWLIST.has(rel)) continue;
+    if (!isTextFile(rel) || !exists(rel)) continue;
+    let text;
+    try {
+      text = read(rel);
+    } catch {
+      continue;
+    }
+    scanned += 1;
+    for (const pattern of FORBIDDEN_TEXT_PATTERNS) {
+      if (pattern.re.test(text)) {
+        fail('no-legacy-demo', `${rel} matches ${pattern.name}`);
+      }
+    }
+  }
+  notes.push(`scanned ${scanned} tracked file(s) for forbidden legacy identifiers`);
+}
+
 function envLines(text) {
   const map = new Map();
   for (const rawLine of text.split(/\r?\n/)) {
@@ -121,20 +215,17 @@ function checkProductionTemplate() {
   }
   const text = read('.env.production.example');
   const parsed = envLines(text);
-  if (/demo-password|demo-token/i.test(text)) {
-    fail('prod-template', '.env.production.example contains demo credentials');
-  }
-  if (/^\s*ALLOW_DEMO_MODE\s*=\s*true\s*$/im.test(text)) {
-    fail('prod-template', 'ALLOW_DEMO_MODE must not default to true in production template');
-  }
-  if (!/^\s*ALLOW_DEMO_MODE\s*=\s*false\s*$/im.test(text)) {
-    fail('prod-template', 'ALLOW_DEMO_MODE=false must be explicit in .env.production.example');
-  }
-  if (!/^\s*SEED_DEMO\s*=\s*false\s*$/im.test(text)) {
-    fail('prod-template', 'SEED_DEMO=false must be explicit in .env.production.example');
-  }
   if (!/^\s*ALLOW_INSECURE_MCP\s*=\s*false\s*$/im.test(text)) {
     fail('prod-template', 'ALLOW_INSECURE_MCP=false must be explicit in .env.production.example');
+  }
+  if (!/^\s*NODE_ENV\s*=\s*production\s*$/im.test(text)) {
+    fail('prod-template', 'NODE_ENV=production must be explicit in .env.production.example');
+  }
+  if (!/^\s*PROJECT_NAME\s*=\s*My Project\s*$/im.test(text)) {
+    fail('prod-template', 'PROJECT_NAME=My Project must be documented in .env.production.example');
+  }
+  if (!/^\s*TEST_ASSET_ALLOWED_HOSTS\s*=\s*$/im.test(text)) {
+    fail('prod-template', 'TEST_ASSET_ALLOWED_HOSTS placeholder must be present in .env.production.example');
   }
   for (const key of ['UI_PASSWORD', 'MCP_AUTH_TOKEN', 'PI_PROVIDER_API_KEY']) {
     const value = parsed.get(key);
@@ -186,31 +277,35 @@ function assertHardening(compose, label, options) {
   if (!Array.isArray(manager.volumes) || !manager.volumes.includes('manager-data:/data')) {
     fail('compose-hardening', `${label} manager must mount persistent manager-data:/data`);
   }
+  if (Object.keys(services).some((name) => name !== 'manager')) {
+    fail('compose', `${label} must contain only the manager service`);
+  }
+  const env = manager.environment || {};
   if (options.prod) {
     if (manager.build) fail('compose-hardening', `${label} manager must not build in production`);
     if (!String(manager.image || '').includes('ghcr.io/festoinc/ainella')) {
       fail('compose-prod', `${label} manager image must default to ghcr.io/festoinc/ainella`);
     }
-    if (services['demo-app']) fail('compose-prod', `${label} must not include demo-app`);
-    if (manager.depends_on) fail('compose-prod', `${label} manager must not depend on demo-app`);
-    const env = manager.environment || {};
-    if (String(env.ALLOW_DEMO_MODE).includes('true') && !String(env.ALLOW_DEMO_MODE).includes('false')) {
-      fail('compose-prod', `${label} ALLOW_DEMO_MODE must not default true`);
-    }
-    if (!String(env.ALLOW_DEMO_MODE).includes('false')) {
-      fail('compose-prod', `${label} ALLOW_DEMO_MODE must default false`);
-    }
-    if (!String(env.SEED_DEMO).includes('false')) {
-      fail('compose-prod', `${label} SEED_DEMO must default false`);
-    }
+    if (manager.depends_on) fail('compose-prod', `${label} manager must not have dependencies`);
     if (!String(env.NODE_ENV).includes('production')) {
       fail('compose-prod', `${label} NODE_ENV must be production`);
     }
-  } else if (options.demo) {
-    if (!String((manager.environment || {}).ALLOW_DEMO_MODE || '').includes('true')) {
-      fail('compose-demo', `${label} must explicitly opt into ALLOW_DEMO_MODE=true`);
+    if (!String(env.ALLOW_INSECURE_MCP).includes('false')) {
+      fail('compose-prod', `${label} ALLOW_INSECURE_MCP must default false`);
     }
-    if (!services['demo-app']) fail('compose-demo', `${label} demo service missing`);
+  } else {
+    if (!String(env.NODE_ENV).includes('production')) {
+      fail('compose', `${label} NODE_ENV must default to production`);
+    }
+    if (!String(env.ALLOW_INSECURE_MCP).includes('false')) {
+      fail('compose', `${label} ALLOW_INSECURE_MCP must default false`);
+    }
+  }
+  if (!String(env.TEST_REPO_TEMPLATE_PATH || '').includes('fixtures/e2e-template')) {
+    fail('compose', `${label} TEST_REPO_TEMPLATE_PATH must use fixtures/e2e-template`);
+  }
+  if (!String(env.PROJECT_NAME || '').includes('My Project')) {
+    fail('compose', `${label} PROJECT_NAME must default to My Project`);
   }
 }
 
@@ -231,7 +326,7 @@ function checkCompose() {
       fail('compose', `${file} is not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
-    assertHardening(parsed, file, { prod: file.includes('.prod.'), demo: !file.includes('.prod.') });
+    assertHardening(parsed, file, { prod: file.includes('.prod.') });
   }
 }
 
@@ -247,9 +342,6 @@ function checkDockerfile() {
   if (/^COPY\s+.*(?:src|tests|docs|data|\.env)/m.test(runtime)) {
     fail('dockerfile', 'runtime stage must not copy source/tests/docs/data/.env');
   }
-  if (/^COPY\s+.*fixtures\/demo-app/m.test(runtime)) {
-    fail('dockerfile', 'runtime stage must not copy fixtures/demo-app');
-  }
   if (/MCP_AUTH_TOKEN\s*=\s*\S|UI_PASSWORD\s*=\s*\S|PI_PROVIDER_API_KEY\s*=\s*\S/.test(dockerfile)) {
     fail('dockerfile', 'Dockerfile must not bake secret env values');
   }
@@ -257,6 +349,12 @@ function checkDockerfile() {
     fail('dockerfile', 'runtime stage must copy compiled dist (includes backup CLI)');
   }
   if (!/HEALTHCHECK/.test(runtime)) fail('dockerfile', 'runtime stage should include a HEALTHCHECK');
+  if (!dockerfile.includes('COPY fixtures/e2e-template ./fixtures/e2e-template')) {
+    fail('dockerfile', 'runtime stage must copy the generic fixtures/e2e-template');
+  }
+  if (!dockerfile.includes('TEST_REPO_TEMPLATE_PATH=/app/fixtures/e2e-template')) {
+    fail('dockerfile', 'TEST_REPO_TEMPLATE_PATH must point at the generic template');
+  }
 }
 
 function checkDockerignore() {
@@ -265,20 +363,29 @@ function checkDockerignore() {
     return;
   }
   const text = read('.dockerignore');
-  for (const required of ['.env', 'docs', '.github', 'tests', 'fixtures/demo-app', 'phases']) {
+  for (const required of ['.env', 'docs', '.github', 'tests', 'phases']) {
     if (!text.split(/\r?\n/).some((line) => line.trim() === required || line.trim() === '.env*' && required === '.env')) {
       fail('dockerignore', `.dockerignore should exclude ${required}`);
     }
+  }
+  if (!text.split(/\r?\n/).includes('fixtures/e2e-template/node_modules')) {
+    fail('dockerignore', '.dockerignore should exclude fixtures/e2e-template/node_modules');
   }
 }
 
 function checkGuardImplementation() {
   const config = read('src/config.ts');
-  if (!config.includes('validateProductionGuard') || !config.includes('ALLOW_DEMO_MODE')) {
-    fail('prod-guard', 'src/config.ts must implement ALLOW_DEMO_MODE production guard');
+  if (!config.includes('validateProductionGuard')) {
+    fail('prod-guard', 'src/config.ts must implement validateProductionGuard');
   }
-  if (!exists('tests/phase11.test.ts') || !read('tests/phase11.test.ts').includes('ALLOW_DEMO_MODE')) {
-    fail('prod-guard', 'tests/phase11.test.ts must cover production demo-default guard');
+  if (!/ALLOW_INSECURE_MCP[\s\S]*?production|production[\s\S]*?ALLOW_INSECURE_MCP/.test(config)) {
+    fail('prod-guard', 'src/config.ts must enforce production secret/MCP guardrails');
+  }
+  if (!exists('tests/phase11.test.ts') || !read('tests/phase11.test.ts').includes('validateProductionGuard')) {
+    fail('prod-guard', 'tests/phase11.test.ts must cover production guard behavior');
+  }
+  if (!read('src/projectBootstrap.ts').includes('ensureDefaultProject')) {
+    fail('bootstrap', 'src/projectBootstrap.ts must implement clean default project bootstrap');
   }
 }
 
@@ -286,6 +393,7 @@ export function runSecurityCheck() {
   failures.length = 0;
   notes.length = 0;
   scanFiles();
+  checkNoLegacyDemoContent();
   checkProductionTemplate();
   checkCompose();
   checkDockerfile();

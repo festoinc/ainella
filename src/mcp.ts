@@ -166,7 +166,7 @@ export function createManagerMcpServer(deps: McpDeps): McpServer {
     if (!project) {
       throw new AppError(
         'NOT_FOUND',
-        'No project is configured. Start with SEED_DEMO=true or register a project.',
+        'No project is configured. Ensure PROJECT_NAME bootstrap initialized the project and restart the manager.',
       );
     }
     const safeInput = redactDeepWithSecrets(input, managerSecrets);
@@ -252,7 +252,7 @@ export function createManagerMcpServer(deps: McpDeps): McpServer {
       if (!project) {
         throw new AppError(
           'NOT_FOUND',
-          'No project is configured. Start with SEED_DEMO=true or register a project.',
+          'No project is configured. Ensure PROJECT_NAME bootstrap initialized the project and restart the manager.',
         );
       }
       if (scenario_ids) {

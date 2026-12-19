@@ -31,7 +31,7 @@ RUN npm install -g @earendil-works/pi-coding-agent@1.10.0 \
   && npm cache clean --force
 
 ENV NODE_ENV=production \
-    ALLOW_DEMO_MODE=false \
+    PROJECT_NAME="My Project" \
     PORT=8787 \
     DB_PATH=/data/manager.sqlite \
     ARTIFACTS_DIR=/data/artifacts \
@@ -47,14 +47,13 @@ ENV NODE_ENV=production \
     TEST_ENV_KEYS="" \
     TEST_ENV_FILE="" \
     TEST_REPO_PATH=/data/test-repo \
-    TEST_REPO_TEMPLATE_PATH=/app/fixtures/demo-e2e \
+    TEST_REPO_TEMPLATE_PATH=/app/fixtures/e2e-template \
     WORKSPACE_ROOT=/data/workspaces \
     REVIEW_WORKSPACE_ROOT=/data/review-workspaces \
     WORKER_CONCURRENCY=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     WORKER_ENABLED=true \
     MAX_ATTEMPTS=3 \
-    SEED_DEMO=true \
     DELIVERY_MODE=local \
     BACKUP_DIR=/data/backups \
     TEST_REPO_BASE_BRANCH=main \
@@ -78,11 +77,11 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY --from=build /app/public ./public
-# Only the dedicated E2E test repository template is included; fixtures/demo-app is never copied.
-COPY fixtures/demo-e2e ./fixtures/demo-e2e
+# Only the dedicated E2E test repository template is included.
+COPY fixtures/e2e-template ./fixtures/e2e-template
 
 # Install Playwright dependencies and Chromium for the E2E test repository.
-RUN cd /app/fixtures/demo-e2e \
+RUN cd /app/fixtures/e2e-template \
   && npm ci --no-audit --no-fund \
   && ./node_modules/.bin/playwright install --with-deps chromium \
   && chmod -R a+rX /ms-playwright \

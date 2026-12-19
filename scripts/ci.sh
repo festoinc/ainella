@@ -36,7 +36,7 @@ echo "==> node scripts/security-check.mjs"
 node scripts/security-check.mjs
 
 if [ "$WITH_DOCKER" = "1" ]; then
-  echo "==> docker compose config (demo + prod)"
+  echo "==> docker compose config (local + prod)"
   docker compose config >/dev/null
   docker compose -f docker-compose.prod.yml config >/dev/null
   echo "==> docker build"

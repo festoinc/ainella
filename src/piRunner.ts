@@ -238,7 +238,7 @@ export class PiCliRunner implements AgentRunner {
     emit('workspace_prepared', `Prepared test-repo worktree on ${workspace.branch}`, {
       branch: workspace.branch,
       workspacePath: workspace.workspacePath,
-      nodeModulesLinked: workspace.nodeModulesLinked,
+      sharedDependenciesLinked: workspace.sharedDependenciesLinked,
     });
 
     const requestArtifactDir = path.join(this.config.artifactsDir, request.id);

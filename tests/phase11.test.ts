@@ -78,8 +78,7 @@ const ENV_KEYS_TO_CLEAN = [
   'PI_PROVIDER_API_KEY',
   'PI_PROVIDER_API_KEY_FILE',
   'ALLOW_INSECURE_MCP',
-  'ALLOW_DEMO_MODE',
-  'SEED_DEMO',
+  'PROJECT_NAME',
   'NODE_ENV',
   'TEST_ASSET_ALLOWED_HOSTS',
   'BACKUP_DIR',
@@ -98,8 +97,8 @@ function productionEnv(overrides: Record<string, string> = {}): Record<string, s
     MCP_AUTH_TOKEN: 'phase11-real-mcp-secret',
     PI_PROVIDER_API_KEY: 'phase11-real-provider-secret',
     TEST_ASSET_ALLOWED_HOSTS: 'app.example.com',
-    SEED_DEMO: 'false',
     ALLOW_INSECURE_MCP: 'false',
+    PROJECT_NAME: 'Phase 11 Project',
     ...overrides,
   };
 }
@@ -110,100 +109,87 @@ async function apiError(res: Response) {
   return body.error as { code: string; message: string; details?: any };
 }
 
-describe('Phase 11 production demo-default guard', () => {
-  it('rejects demo credentials, seeding and insecure MCP in production unless ALLOW_DEMO_MODE=true', () => {
-    const cases: Array<{ env: Record<string, string>; name: RegExp }> = [
-      { env: productionEnv({ UI_PASSWORD: 'demo-password' }), name: /UI_PASSWORD/ },
-      { env: productionEnv({ MCP_AUTH_TOKEN: 'demo-token' }), name: /MCP_AUTH_TOKEN/ },
-      { env: productionEnv({ SEED_DEMO: 'true' }), name: /SEED_DEMO=true/ },
-      {
-        env: productionEnv({
-          ALLOW_INSECURE_MCP: 'true',
-          MCP_AUTH_TOKEN: 'phase11-real-mcp-secret',
-        }),
-        name: /ALLOW_INSECURE_MCP=true/,
-      },
-    ];
-    for (const item of cases) {
+describe('Phase 11 production startup guard', () => {
+  it('requires real non-empty secrets and rejects insecure MCP in production without any bypass mode', () => {
+    // Missing/empty secrets fail immediately with variable names only, never secret values.
+    for (const item of [
+      { env: productionEnv({ UI_PASSWORD: '' }), name: /UI_PASSWORD/ },
+      { env: productionEnv({ MCP_AUTH_TOKEN: '' }), name: /MCP_AUTH_TOKEN/ },
+    ]) {
       let message = '';
       try {
         loadConfig(item.env);
       } catch (error) {
         message = (error as Error).message;
       }
-      expect(message, JSON.stringify(item.name)).toMatch(/Refusing to start in production/);
-      expect(message).toMatch(item.name);
+      expect(message, JSON.stringify(item.name)).toMatch(item.name);
       expect(message).not.toContain('phase11-real-ui-secret');
       expect(message).not.toContain('phase11-real-mcp-secret');
       expect(message).not.toContain('phase11-real-provider-secret');
     }
 
-    // Aggregate names offending settings without resolving/printing secrets.
-    let combined = '';
-    try {
-      loadConfig(
-        productionEnv({
-          UI_PASSWORD: 'demo-password',
-          MCP_AUTH_TOKEN: 'demo-token',
-          SEED_DEMO: 'true',
-        }),
-      );
-    } catch (error) {
-      combined = (error as Error).message;
-    }
-    expect(combined).toContain('UI_PASSWORD');
-    expect(combined).toContain('MCP_AUTH_TOKEN');
-    expect(combined).toContain('SEED_DEMO');
-    expect(combined).not.toContain('phase11-real-provider-secret');
-
-    // _FILE-resolved demo password is also guarded without printing secret values.
+    // _FILE-resolved empty secret fails without leaking the file content.
     const dir = tempDir();
     const uiFile = path.join(dir, 'ui_password');
-    fs.writeFileSync(uiFile, 'demo-password\n', 'utf8');
+    fs.writeFileSync(uiFile, '', 'utf8');
     expect(() =>
       loadConfig(productionEnv({ UI_PASSWORD: '', UI_PASSWORD_FILE: uiFile })),
-    ).toThrow(/UI_PASSWORD/);
+    ).toThrow(/UI_PASSWORD_FILE.*empty/i);
 
-    // Explicit demo opt-in permits demo defaults in production (demo containers only).
-    const optedIn = loadConfig(
-      productionEnv({
-        UI_PASSWORD: 'demo-password',
-        MCP_AUTH_TOKEN: 'demo-token',
-        SEED_DEMO: 'true',
-        ALLOW_DEMO_MODE: 'true',
-      }),
-    );
-    expect(optedIn.allowDemoMode).toBe(true);
-    expect(optedIn.seedDemo).toBe(true);
+    // Insecure MCP escape hatch is rejected in production.
+    expect(() =>
+      loadConfig(
+        productionEnv({
+          ALLOW_INSECURE_MCP: 'true',
+        }),
+      ),
+    ).toThrow(/Refusing to start in production[\s\S]*ALLOW_INSECURE_MCP=true/);
 
-    // Non-production development keeps demo defaults available.
+    // Real non-empty secrets with production mode load cleanly.
+    const production = loadConfig(productionEnv());
+    expect(production.projectName).toBe('Phase 11 Project');
+    expect(production.uiPassword).toBe('phase11-real-ui-secret');
+    expect(production.mcpAuthToken).toBe('phase11-real-mcp-secret');
+
+    // Non-production development still requires explicit MCP token unless dev escape hatch is set.
     const dev = loadConfig({
       NODE_ENV: 'development',
-      UI_PASSWORD: 'demo-password',
-      MCP_AUTH_TOKEN: 'demo-token',
+      UI_PASSWORD: 'phase11-dev-ui-secret',
+      MCP_AUTH_TOKEN: 'phase11-dev-mcp-secret',
     });
-    expect(dev.allowDemoMode).toBe(false);
-    expect(dev.seedDemo).toBe(true);
+    expect(dev.projectName).toBe('My Project');
+    expect(dev.allowInsecureMcp).toBe(false);
   });
 
   it('enforces the guard in createRuntime for direct config construction', () => {
     const prod = makeConfig({
       nodeEnv: 'production',
-      allowDemoMode: false,
       uiPassword: 'phase11-direct-ui-secret',
       mcpAuthToken: 'phase11-direct-mcp-secret',
-      seedDemo: true,
+      piProviderApiKey: 'phase11-direct-provider-secret',
+      allowInsecureMcp: true,
     });
     try {
-      expect(() => createRuntime(prod.config)).toThrow(/SEED_DEMO=true/);
+      expect(() => createRuntime(prod.config)).toThrow(/Refusing to start in production/);
     } finally {
       fs.rmSync(prod.dir, { recursive: true, force: true });
     }
 
-    const unsafe = makeConfig({ nodeEnv: 'production', seedDemo: false });
-    unsafe.config.uiPassword = 'demo-password';
-    expect(() => validateProductionGuard(unsafe.config)).toThrow(/Refusing to start in production/);
-    fs.rmSync(unsafe.dir, { recursive: true, force: true });
+    const emptySecrets = makeConfig({ nodeEnv: 'production' });
+    emptySecrets.config.uiPassword = '';
+    try {
+      expect(() => createRuntime(emptySecrets.config)).toThrow(/Refusing to start in production/);
+    } finally {
+      fs.rmSync(emptySecrets.dir, { recursive: true, force: true });
+    }
+
+    const unsafe = makeConfig({ nodeEnv: 'production' });
+    unsafe.config.allowInsecureMcp = true;
+    try {
+      expect(() => validateProductionGuard(unsafe.config)).toThrow(/Refusing to start in production/);
+    } finally {
+      fs.rmSync(unsafe.dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -1167,7 +1153,7 @@ describe('Phase 11 load and failure behavior', () => {
     for (let i = 0; i < 18; i += 1) {
       createRequest(runtime.db, {
         id: `req_vol_${String(i).padStart(2, '0')}`,
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: i % 2 === 0 ? 'fix_tests' : 'plan_scenario',
         mode: i % 2 === 0 ? null : 'tdd',
         status: i % 3 === 0 ? 'failed' : 'queued',
@@ -1266,7 +1252,7 @@ describe('Phase 11 load and failure behavior', () => {
         {
           id: 'phase11-rate',
           type: 'api',
-          url: 'http://demo-app:3100',
+          url: 'http://test-app:3100',
           credentials: {},
         },
       ],
@@ -1309,7 +1295,7 @@ describe('Phase 11 load and failure behavior', () => {
     // Crash recovery: orphaned running requeues with attempt increment and evidence preserved.
     const orphan = createRequest(db, {
       id: 'req_p11_orphan',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       mode: 'tdd',
       status: 'running',
@@ -1330,7 +1316,7 @@ describe('Phase 11 load and failure behavior', () => {
     });
     const exhausted = createRequest(db, {
       id: 'req_p11_exhausted',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'fix_tests',
       status: 'reviewing',
       input: {},
@@ -1360,10 +1346,10 @@ describe('Phase 11 load and failure behavior', () => {
     // Delivery failure evidence preservation: status failed/delivery failed, all evidence retained.
     const deliveryReq = createRequest(db, {
       id: 'req_p11_delivery_failed',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'create_test',
       status: 'reviewing',
-      input: { scenario_ids: ['scn_seed_1'] },
+      input: { scenario_ids: ['scn_fixture_1'] },
       result: { summary: 'delivery evidence result' },
       review: { verdict: 'approved', summary: 'review evidence' },
       branch: 'ai/req_p11_delivery_failed',
@@ -1383,7 +1369,7 @@ describe('Phase 11 load and failure behavior', () => {
     persistArtifacts(
       db,
       deliveryReq.id,
-      'prj_demo_notes',
+      'prj_test_app',
       [{ kind: 'note', title: 'Delivery evidence', path: 'delivery-evidence.txt', content: 'keep' }],
       config.artifactsDir,
     );
@@ -1414,7 +1400,7 @@ describe('Phase 11 load and failure behavior', () => {
     // Graceful shutdown requeue preserves attempt/evidence.
     const shutdownRes = createRequest(db, {
       id: 'req_p11_shutdown',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       status: 'running',
       input: {},
@@ -1464,7 +1450,7 @@ describe('Phase 11 load and failure behavior', () => {
       persistArtifacts(
         db,
         shutdownRes.id,
-        'prj_demo_notes',
+        'prj_test_app',
         [{ kind: 'note', title: 'Cannot write', path: 'cannot.txt', content: 'x' }],
         blockingArtifactDir,
       ),
@@ -1539,8 +1525,11 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(dockerText).toContain('type=sha');
     expect(dockerText).toContain('provenance');
     expect(dockerText).toContain('sbom');
-    expect(dockerText).toContain('ALLOW_DEMO_MODE=true');
-    expect(workflowRaw).not.toContain('demo-password:');
+    expect(dockerText).toContain('openssl rand');
+    expect(dockerText).toContain('PROJECT_NAME');
+    expect(dockerText).toContain('TEST_ASSET_ALLOWED_HOSTS=localhost,127.0.0.1');
+    expect(dockerText).toContain('WORKER_ENABLED=false');
+    expect(workflowRaw).not.toMatch(/fixture-password|fixture-token/);
 
     const cleanup = workflow.jobs.cleanup;
     expect(cleanup.needs).toEqual(['verify', 'docker']);
@@ -1554,9 +1543,9 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(cleanupText).toContain('needs.docker.outputs.digest');
   });
 
-  it('validates production/demo compose hardening, env templates, Dockerfile, docs and local scripts', async () => {
+  it('validates local/prod compose hardening, env templates, Dockerfile, docs and local scripts', async () => {
     const prod = parseYaml(fs.readFileSync(path.resolve('docker-compose.prod.yml'), 'utf8')) as any;
-    const demo = parseYaml(fs.readFileSync(path.resolve('docker-compose.yml'), 'utf8')) as any;
+    const local = parseYaml(fs.readFileSync(path.resolve('docker-compose.yml'), 'utf8')) as any;
     const prodManager = prod.services.manager;
     expect(Object.keys(prod.services)).toEqual(['manager']);
     expect(prodManager.image).toBe('${MANAGER_IMAGE:-ghcr.io/festoinc/ainella:latest}');
@@ -1575,31 +1564,40 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(prodManager.volumes).toEqual(['manager-data:/data']);
     expect(prodManager.ports).toHaveLength(1);
     expect(prodManager.environment.NODE_ENV).toBe('production');
-    expect(prodManager.environment.ALLOW_DEMO_MODE).toContain('false');
-    expect(prodManager.environment.SEED_DEMO).toContain('false');
+    expect(prodManager.environment.PROJECT_NAME).toBe('${PROJECT_NAME:-My Project}');
     expect(prodManager.environment.ALLOW_INSECURE_MCP).toContain('false');
+    expect(prodManager.environment.UI_PASSWORD).toBe('${UI_PASSWORD:-}');
+    expect(prodManager.environment.MCP_AUTH_TOKEN).toBe('${MCP_AUTH_TOKEN:-}');
     expect(prodManager.environment.TEST_ASSET_ALLOWED_HOSTS).toBe('${TEST_ASSET_ALLOWED_HOSTS:-}');
+    expect(prodManager.environment.TEST_REPO_TEMPLATE_PATH).toBe('/app/fixtures/e2e-template');
     const prodRaw = fs.readFileSync(path.resolve('docker-compose.prod.yml'), 'utf8');
     const prodCode = prodRaw
       .split(/\r?\n/)
       .filter((line) => !line.trim().startsWith('#'))
       .join('\n');
-    expect(prodCode).not.toContain('demo-app');
-    expect(prodCode).not.toMatch(/demo-password|demo-token/);
+    expect(prodCode).not.toContain('fixtures/test-app');
+    expect(prodCode).not.toMatch(/fixture-password|fixture-token/);
     expect(prodCode).not.toContain('docker.sock');
 
-    const demoManager = demo.services.manager;
-    expect(demoManager.environment.ALLOW_DEMO_MODE).toContain('true');
-    expect(demoManager.read_only).toBe(true);
-    expect(demoManager.cap_drop).toEqual(['ALL']);
-    expect(demoManager.security_opt).toEqual(['no-new-privileges:true']);
-    expect(demo.services['demo-app'].ports).toBeUndefined();
-    expect(demo.services['demo-app'].expose).toEqual(['3100']);
+    const localManager = local.services.manager;
+    expect(Object.keys(local.services)).toEqual(['manager']);
+    expect(localManager.build).toBe('.');
+    expect(localManager.depends_on).toBeUndefined();
+    expect(localManager.user).toBe('node');
+    expect(localManager.read_only).toBe(true);
+    expect(localManager.cap_drop).toEqual(['ALL']);
+    expect(localManager.security_opt).toEqual(['no-new-privileges:true']);
+    expect(localManager.environment.NODE_ENV).toBe('${NODE_ENV:-production}');
+    expect(localManager.environment.PROJECT_NAME).toBe('${PROJECT_NAME:-My Project}');
+    expect(localManager.environment.ALLOW_INSECURE_MCP).toContain('false');
+    expect(localManager.environment.UI_PASSWORD).toBe('${UI_PASSWORD:-}');
+    expect(localManager.environment.MCP_AUTH_TOKEN).toBe('${MCP_AUTH_TOKEN:-}');
+    expect(localManager.environment.TEST_REPO_TEMPLATE_PATH).toBe('/app/fixtures/e2e-template');
 
     const prodTemplate = fs.readFileSync(path.resolve('.env.production.example'), 'utf8');
-    expect(prodTemplate).not.toMatch(/demo-password|demo-token/);
-    expect(prodTemplate).toMatch(/^ALLOW_DEMO_MODE=false$/m);
-    expect(prodTemplate).toMatch(/^SEED_DEMO=false$/m);
+    expect(prodTemplate).not.toMatch(/fixture-password|fixture-token/);
+    expect(prodTemplate).toMatch(/^PROJECT_NAME=My Project$/m);
+    expect(prodTemplate).toMatch(/^NODE_ENV=production$/m);
     expect(prodTemplate).toMatch(/^ALLOW_INSECURE_MCP=false$/m);
     expect(prodTemplate).toMatch(/^UI_PASSWORD=\s*$/m);
     expect(prodTemplate).toMatch(/^MCP_AUTH_TOKEN=\s*$/m);
@@ -1608,7 +1606,8 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(prodTemplate).toContain('TEST_ASSET_ALLOWED_HOSTS=');
 
     const envExample = fs.readFileSync(path.resolve('.env.example'), 'utf8');
-    expect(envExample).toContain('ALLOW_DEMO_MODE=');
+    expect(envExample).toContain('PROJECT_NAME=My Project');
+    expect(envExample).toContain('TEST_ASSET_ALLOWED_HOSTS=localhost,127.0.0.1');
     expect(envExample).toContain('BACKUP_DIR=');
     expect(envExample).toContain('BACKUP_RETENTION=');
     expect(envExample).toContain('MIGRATION_BACKUP_RETENTION=');
@@ -1617,13 +1616,15 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     const runtimeStage = dockerfile.slice(dockerfile.indexOf('AS runtime'));
     expect(runtimeStage).toContain('USER node');
     expect(runtimeStage).toContain('COPY --from=build /app/dist ./dist');
-    expect(dockerfile).toContain('ALLOW_DEMO_MODE=false');
+    expect(runtimeStage).toContain('COPY fixtures/e2e-template ./fixtures/e2e-template');
+    expect(dockerfile).toContain('PROJECT_NAME="My Project"');
+    expect(dockerfile).toContain('TEST_REPO_TEMPLATE_PATH=/app/fixtures/e2e-template');
     expect(runtimeStage).not.toMatch(/^COPY\s+.*(?:src|tests|docs|data|\.env)/m);
-    expect(runtimeStage).not.toMatch(/^COPY\s+.*fixtures\/demo-app/m);
-    expect(dockerfile).not.toMatch(/MCP_AUTH_TOKEN\s*=\s*demo|UI_PASSWORD\s*=\s*demo/);
+    expect(runtimeStage).not.toMatch(/^COPY\s+.*fixtures\/test-app/m);
+    expect(dockerfile).not.toMatch(/MCP_AUTH_TOKEN\s*=\s*\S|UI_PASSWORD\s*=\s*\S|PI_PROVIDER_API_KEY\s*=\s*\S/);
 
     const dockerignore = fs.readFileSync(path.resolve('.dockerignore'), 'utf8');
-    for (const entry of ['.env*', 'docs', '.github', 'tests', 'fixtures/demo-app', 'phases']) {
+    for (const entry of ['.env*', 'docs', '.github', 'tests', 'fixtures/e2e-template/node_modules', 'phases']) {
       expect(dockerignore.split(/\r?\n/), entry).toContain(entry);
     }
 
@@ -1635,6 +1636,8 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(ciText).toContain('npm test');
     expect(ciText).toContain('npm run build');
     expect(ciText).toContain('security-check.mjs');
+    expect(ciText).toContain('docker compose config');
+    expect(ciText).not.toContain('fixtures/test-app');
 
     // Documentation exists with required runbook topics and README links.
     const securityDoc = fs.readFileSync(path.resolve('docs/SECURITY_REVIEW.md'), 'utf8');
@@ -1664,9 +1667,11 @@ describe('Phase 11 CI workflow, deployment config, docs and security checks', ()
     expect(readme).toContain('docs/INSTALLATION.md');
     expect(readme).toContain('docs/TECH_DETAILS.md');
     const techDoc = fs.readFileSync(path.resolve('docs/TECH_DETAILS.md'), 'utf8');
-    expect(techDoc).toContain('ALLOW_DEMO_MODE');
+    expect(techDoc).toContain('ALLOW_INSECURE_MCP');
+    expect(techDoc).toContain('PROJECT_NAME');
     const installationDoc = fs.readFileSync(path.resolve('docs/INSTALLATION.md'), 'utf8');
-    expect(installationDoc).toContain('ALLOW_DEMO_MODE');
+    expect(installationDoc).toContain('ALLOW_INSECURE_MCP');
+    expect(installationDoc).toContain('PROJECT_NAME');
 
     // Automated security/hardening check script passes in this repo.
     const securityModule = await import('../scripts/security-check.mjs');

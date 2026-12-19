@@ -62,19 +62,19 @@ function assertWorkerResultInvalid(
   raw: unknown,
   pattern: RegExp,
   contextScenarios = [
-    { id: 'scn_seed_1' },
-    { id: 'scn_seed_2' },
+    { id: 'scn_fixture_1' },
+    { id: 'scn_fixture_2' },
   ],
 ): void {
   const request = {
     id: 'req_test',
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: 'plan_scenario',
     mode: 'tdd',
     input: requestInput,
   } as any;
   const context = {
-    project: { id: 'prj_demo_notes' } as any,
+    project: { id: 'prj_test_app' } as any,
     scenarios: contextScenarios as any[],
     testLinks: [],
     reviews: [],
@@ -171,8 +171,8 @@ describe('Phase 4 planning modes and project context', () => {
         expect(prompt).toContain(docContent);
         expect(prompt).toContain('MCP docs');
         expect(prompt).not.toContain('app_url');
-        expect(prompt).not.toContain('demo-password');
-        expect(prompt).not.toContain('demo-token');
+        expect(prompt).not.toContain('fixture-password');
+        expect(prompt).not.toContain('fixture-token');
       }
       expect(workerCapture.prompt).toContain('authoritative source of expected behavior');
       expect(workerCapture.prompt).toContain('sourceRefs');
@@ -184,7 +184,7 @@ describe('Phase 4 planning modes and project context', () => {
       expect(architectCapture.prompt).toContain('latest-only');
       expect(architectCapture.prompt).toContain('sourceRefs');
 
-      const created = listScenarios(runtime.db, 'prj_demo_notes').filter(
+      const created = listScenarios(runtime.db, 'prj_test_app').filter(
         (scenario) => scenario.sourceRequestId === submitted.request_id,
       );
       expect(created).toHaveLength(2);
@@ -247,9 +247,9 @@ describe('Phase 4 planning modes and project context', () => {
       expect(workerPrompt).toContain('you must not require or ask them for those technical details');
       expect(workerPrompt).toContain('Do not modify tracked files');
       expect(workerPrompt).toContain('distinguish observed behavior from assumptions');
-      expect(workerPrompt).not.toContain('demo-password');
-      expect(workerPrompt).not.toContain('demo-token');
-      expect(workerPrompt).not.toContain('demo@example.com');
+      expect(workerPrompt).not.toContain('fixture-password');
+      expect(workerPrompt).not.toContain('fixture-token');
+      expect(workerPrompt).not.toContain('fixture@example.com');
 
       const architectPrompt = architectCapture.prompt as string;
       expect(architectPrompt).toContain('direct_testing');
@@ -258,10 +258,10 @@ describe('Phase 4 planning modes and project context', () => {
       expect(architectPrompt).toContain('test_assets.yaml');
       expect(architectPrompt).toContain('MANAGERIAL TASK GUIDANCE');
       expect(architectPrompt).toContain(specificFlow);
-      expect(architectPrompt).not.toContain('demo-password');
-      expect(architectPrompt).not.toContain('demo-token');
+      expect(architectPrompt).not.toContain('fixture-password');
+      expect(architectPrompt).not.toContain('fixture-token');
 
-      const scenarios = listScenarios(runtime.db, 'prj_demo_notes').filter(
+      const scenarios = listScenarios(runtime.db, 'prj_test_app').filter(
         (scenario) => scenario.sourceRequestId === submitted.request_id,
       );
       expect(scenarios.length).toBeGreaterThan(0);
@@ -292,8 +292,8 @@ describe('Phase 4 planning modes and project context', () => {
       const { call } = await connectMcp(base);
       runtime.startWorker();
 
-      const before = getScenario(runtime.db, 'scn_seed_1')!;
-      const beforeLinks = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_1')!
+      const before = getScenario(runtime.db, 'scn_fixture_1')!;
+      const beforeLinks = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_1')!
         .links.length;
       expect(beforeLinks).toBeGreaterThan(0);
 
@@ -307,7 +307,7 @@ describe('Phase 4 planning modes and project context', () => {
       const duplicateTargets = await call('plan_scenario', {
         mode: 'tdd',
         request: 'Duplicate target ids',
-        scenario_ids: ['scn_seed_1', 'scn_seed_1'],
+        scenario_ids: ['scn_fixture_1', 'scn_fixture_1'],
       });
       expect(duplicateTargets.error.message).toContain('duplicate');
       expect(duplicateTargets.error.code).toBe('VALIDATION_ERROR');
@@ -320,7 +320,7 @@ describe('Phase 4 planning modes and project context', () => {
       const submitted = await call('plan_scenario', {
         mode: 'tdd',
         request: 'Refine the existing scenario in place',
-        scenario_ids: ['scn_seed_1'],
+        scenario_ids: ['scn_fixture_1'],
         docs: [doc],
       });
       expect(submitted.request_id).toBeTruthy();
@@ -331,11 +331,11 @@ describe('Phase 4 planning modes and project context', () => {
       expect(done.status).toBe('approved');
 
       const workerCapture = captureFile(envDir, 'worker', submitted.request_id);
-      expect(workerCapture.prompt).toContain('scn_seed_1');
+      expect(workerCapture.prompt).toContain('scn_fixture_1');
       expect(workerCapture.prompt).toContain('Update ONLY these existing target scenario IDs');
 
-      const after = getScenario(runtime.db, 'scn_seed_1')!;
-      expect(after.id).toBe('scn_seed_1');
+      const after = getScenario(runtime.db, 'scn_fixture_1')!;
+      expect(after.id).toBe('scn_fixture_1');
       expect(after.projectId).toBe(before.projectId);
       expect(after.createdAt).toBe(before.createdAt);
       expect(after.title).not.toBe(before.title);
@@ -347,51 +347,51 @@ describe('Phase 4 planning modes and project context', () => {
       expect(after.sourceRefs.some((ref) => ref.includes(doc.title))).toBe(true);
       expect(after.sourceRefs.some((ref) => ref.includes(doc.source))).toBe(true);
 
-      const allScenarios = listScenarios(runtime.db, 'prj_demo_notes');
+      const allScenarios = listScenarios(runtime.db, 'prj_test_app');
       expect(allScenarios).toHaveLength(6);
       expect(new Set(allScenarios.map((scenario) => scenario.id)).size).toBe(6);
       expect(
         allScenarios.filter((scenario) => scenario.sourceRequestId === submitted.request_id),
       ).toEqual([after]);
       expect(
-        getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_1')!.links,
+        getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_1')!.links,
       ).toHaveLength(beforeLinks);
 
       const applied = (getRequest(runtime.db, submitted.request_id)!.result as any).applied;
-      expect(applied.updatedScenarioIds).toEqual(['scn_seed_1']);
+      expect(applied.updatedScenarioIds).toEqual(['scn_fixture_1']);
       expect(applied.createdScenarioIds).toEqual([]);
-      expect(applied.scenarioIds).toEqual(['scn_seed_1']);
+      expect(applied.scenarioIds).toEqual(['scn_fixture_1']);
 
       // Result validation rejects unknown/unrequested/missing/duplicate ids.
-      const validScenario = scenarioDraft({ id: 'scn_seed_1' });
+      const validScenario = scenarioDraft({ id: 'scn_fixture_1' });
       assertWorkerResultInvalid(
-        { scenario_ids: ['scn_seed_1'] },
-        { summary: 'ok', scenarios: [scenarioDraft({ id: 'scn_seed_2' })] },
+        { scenario_ids: ['scn_fixture_1'] },
+        { summary: 'ok', scenarios: [scenarioDraft({ id: 'scn_fixture_2' })] },
         /not in the request's requested scenario_ids/,
       );
       assertWorkerResultInvalid(
-        { scenario_ids: ['scn_seed_1'] },
+        { scenario_ids: ['scn_fixture_1'] },
         { summary: 'ok', scenarios: [validScenario, validScenario] },
         /duplicate scenario id/,
       );
       assertWorkerResultInvalid(
-        { scenario_ids: ['scn_seed_1', 'scn_seed_2'] },
+        { scenario_ids: ['scn_fixture_1', 'scn_fixture_2'] },
         { summary: 'ok', scenarios: [validScenario] },
-        /missing requested target scenario id: scn_seed_2/,
+        /missing requested target scenario id: scn_fixture_2/,
       );
       assertWorkerResultInvalid(
-        { scenario_ids: ['scn_seed_1'] },
+        { scenario_ids: ['scn_fixture_1'] },
         { summary: 'ok', scenarios: [scenarioDraft()] },
         /missing an id when updating requested scenario_ids/,
       );
       assertWorkerResultInvalid(
         {},
-        { summary: 'ok', scenarios: [scenarioDraft({ id: 'scn_seed_1' })] },
+        { summary: 'ok', scenarios: [scenarioDraft({ id: 'scn_fixture_1' })] },
         /only allowed when request scenario_ids/,
       );
 
-      // Without scenario_ids, planning appends new scenarios and leaves scn_seed_1 unchanged.
-      const beforeAppend = getScenario(runtime.db, 'scn_seed_1')!;
+      // Without scenario_ids, planning appends new scenarios and leaves scn_fixture_1 unchanged.
+      const beforeAppend = getScenario(runtime.db, 'scn_fixture_1')!;
       const appended = await call('plan_scenario', {
         mode: 'tdd',
         request: 'Plan two brand new scenarios',
@@ -402,9 +402,9 @@ describe('Phase 4 planning modes and project context', () => {
         timeout_seconds: 15,
       });
       expect(appendDone.status).toBe('approved');
-      expect(listScenarios(runtime.db, 'prj_demo_notes')).toHaveLength(8);
-      expect(getScenario(runtime.db, 'scn_seed_1')).toEqual(beforeAppend);
-      const newlyCreated = listScenarios(runtime.db, 'prj_demo_notes').filter(
+      expect(listScenarios(runtime.db, 'prj_test_app')).toHaveLength(8);
+      expect(getScenario(runtime.db, 'scn_fixture_1')).toEqual(beforeAppend);
+      const newlyCreated = listScenarios(runtime.db, 'prj_test_app').filter(
         (scenario) => scenario.sourceRequestId === appended.request_id,
       );
       expect(newlyCreated).toHaveLength(2);
@@ -426,21 +426,21 @@ describe('Phase 4 planning modes and project context', () => {
       const beforeLinkCount = (
         runtime.db
           .prepare('SELECT COUNT(*) AS count FROM scenario_tests WHERE scenario_id = ?')
-          .get('scn_seed_1') as { count: number }
+          .get('scn_fixture_1') as { count: number }
       ).count;
       expect(beforeLinkCount).toBeGreaterThan(0);
 
       const result = await call('delete_scenarios', {
-        scenario_ids: ['scn_seed_1', 'scn_missing'],
+        scenario_ids: ['scn_fixture_1', 'scn_missing'],
       });
-      expect(result.deletedIds).toEqual(['scn_seed_1']);
+      expect(result.deletedIds).toEqual(['scn_fixture_1']);
       expect(result.notFoundIds).toEqual(['scn_missing']);
-      expect(getScenario(runtime.db, 'scn_seed_1')).toBeNull();
-      expect(getScenario(runtime.db, 'scn_seed_2')).toBeTruthy();
+      expect(getScenario(runtime.db, 'scn_fixture_1')).toBeNull();
+      expect(getScenario(runtime.db, 'scn_fixture_2')).toBeTruthy();
       const afterLinkCount = (
         runtime.db
           .prepare('SELECT COUNT(*) AS count FROM scenario_tests WHERE scenario_id = ?')
-          .get('scn_seed_1') as { count: number }
+          .get('scn_fixture_1') as { count: number }
       ).count;
       expect(afterLinkCount).toBe(0);
       expect(
@@ -453,7 +453,7 @@ describe('Phase 4 planning modes and project context', () => {
 
       const scenariosRes = await fetch(`${base}/api/scenarios`, { headers: authHeaders() });
       const body = (await scenariosRes.json()) as any;
-      expect(body.scenarios.some((scenario: any) => scenario.id === 'scn_seed_1')).toBe(false);
+      expect(body.scenarios.some((scenario: any) => scenario.id === 'scn_fixture_1')).toBe(false);
     },
     20000,
   );
@@ -510,7 +510,7 @@ describe('Phase 4 planning modes and project context', () => {
       expect(JSON.stringify(overview.project)).not.toContain(firstRaw);
       expect(tableExists()).toBeUndefined();
 
-      const project = getProject(runtime.db, 'prj_demo_notes')!;
+      const project = getProject(runtime.db, 'prj_test_app')!;
       expect(project.descriptionMd).toContain(secondRaw);
       expect(project.descriptionContent.rawInput).toBe(secondRaw);
       expect(project.descriptionUpdatedAt).toBeTruthy();
@@ -528,8 +528,8 @@ describe('Phase 4 planning modes and project context', () => {
       ).toContain('approved');
 
       const overviewJson = JSON.stringify(overview);
-      expect(overviewJson).not.toContain('demo-password');
-      expect(overviewJson).not.toContain('demo-token');
+      expect(overviewJson).not.toContain('fixture-password');
+      expect(overviewJson).not.toContain('fixture-token');
     },
     30000,
   );

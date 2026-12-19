@@ -176,7 +176,7 @@ function insertArtifactRow(
   ).run(
     id,
     row.requestId,
-    row.projectId === undefined ? 'prj_demo_notes' : row.projectId,
+    row.projectId === undefined ? 'prj_test_app' : row.projectId,
     row.kind,
     row.title,
     row.path,
@@ -196,7 +196,7 @@ describe('Phase 9 artifact content API and security', () => {
 
     const request1 = createRequest(db, {
       id: 'req_phase9_content',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       mode: 'tdd',
       input: { request: 'phase9 content request secret body' },
@@ -204,7 +204,7 @@ describe('Phase 9 artifact content API and security', () => {
     });
     const request2 = createRequest(db, {
       id: 'req_phase9_other',
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'create_test',
       input: { request: 'phase9 other request' },
       maxAttempts: 1,
@@ -216,7 +216,7 @@ describe('Phase 9 artifact content API and security', () => {
       `ui=${runtime.config.uiPassword}\n` +
       `mcp=${runtime.config.mcpAuthToken}\n` +
       `provider=${runtime.config.piProviderApiKey}\n` +
-      `asset-user=demo@example.com asset-pass=demo-password asset-token=demo-token`;
+      `asset-user=fixture@example.com asset-pass=fixture-password asset-token=fixture-token`;
     persistArtifacts(
       db,
       request1.id,
@@ -231,7 +231,7 @@ describe('Phase 9 artifact content API and security', () => {
             {
               summary: 'json artifact',
               password: runtime.config.uiPassword,
-              rawAsset: 'demo-password',
+              rawAsset: 'fixture-password',
               marker: 'JSON_ARTIFACT_MARKER',
             },
             null,
@@ -334,9 +334,9 @@ describe('Phase 9 artifact content API and security', () => {
       runtime.config.uiPassword,
       runtime.config.mcpAuthToken,
       runtime.config.piProviderApiKey,
-      'demo-password',
-      'demo-token',
-      'demo@example.com',
+      'fixture-password',
+      'fixture-token',
+      'fixture@example.com',
     ]) {
       expect(JSON.stringify(textBody)).not.toContain(secret);
     }
@@ -350,7 +350,7 @@ describe('Phase 9 artifact content API and security', () => {
     expect(jsonBody.isJson).toBe(true);
     expect(jsonBody.content).toContain('JSON_ARTIFACT_MARKER');
     expect(jsonBody.content).not.toContain(runtime.config.uiPassword);
-    expect(jsonBody.content).not.toContain('demo-password');
+    expect(jsonBody.content).not.toContain('fixture-password');
     expect(() => JSON.parse(jsonBody.content)).not.toThrow();
 
     // Large file truncates at the 1 MiB preview cap.
@@ -483,7 +483,7 @@ describe('Phase 9 server-side filters and pagination', () => {
     for (let index = 0; index < 8; index += 1) {
       insertScenario(
         db,
-        'prj_demo_notes',
+        'prj_test_app',
         {
           title: `Phase9 Needle Scenario ${index}`,
           description: index % 2 === 0 ? 'phase9needle desc even' : 'other description',
@@ -570,7 +570,7 @@ describe('Phase 9 server-side filters and pagination', () => {
       const status = index % 3 === 0 ? 'queued' : index % 3 === 1 ? 'approved' : 'failed';
       createRequest(db, {
         id: `req_p9_page_${String(index).padStart(2, '0')}`,
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind,
         mode: kind === 'plan_scenario' ? 'tdd' : null,
         status,
@@ -646,7 +646,7 @@ describe('Phase 9 server-side filters and pagination', () => {
       db.prepare(
         `INSERT INTO test_runs (id, project_id, request_id, command, status, exit_code, output, stderr, duration_ms, started_at, finished_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(runId, 'prj_demo_notes', requestId, command, runStatus, runStatus === 'passed' ? 0 : 1, '', '', 10, ts, ts);
+      ).run(runId, 'prj_test_app', requestId, command, runStatus, runStatus === 'passed' ? 0 : 1, '', '', 10, ts, ts);
       db.prepare(
         `INSERT INTO test_results (test_run_id, scenario_id, test_file, test_name, status)
          VALUES (?, ?, ?, ?, ?)`,
@@ -816,8 +816,8 @@ describe('Phase 9 live events and SSE stream', () => {
         JSON.parse(frame.data!).resource === 'test-assets' &&
         sse.frames.indexOf(frame) >= seenBeforeSave,
     );
-    expect(saveFrame.raw).not.toContain('demo-password');
-    expect(saveFrame.raw).not.toContain('demo-token');
+    expect(saveFrame.raw).not.toContain('fixture-password');
+    expect(saveFrame.raw).not.toContain('fixture-token');
     expect(saveFrame.raw).not.toContain(runtime.config.uiPassword);
 
     // Initial connected status reports server-side live client count.

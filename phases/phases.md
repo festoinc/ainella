@@ -2,7 +2,7 @@
 
 | Phase | Name | Status | Description |
 | --- | --- | --- | --- |
-| 1 | Demo Foundation | Done | Remote MCP, SQLite queue, mock worker/architect, scenario coverage, read-only UI and Docker demo. |
+| 1 | Initial Foundation | Done | Remote MCP, SQLite queue, mock worker/architect, scenario coverage, read-only UI and Docker stack. |
 | 2 | Real Pi Worker Execution | Done | Replace the mock worker with a real Pi agent adapter, prompts, isolated workspaces, structured results and execution timeouts. |
 | 3 | Real Architect Review Loop | Done | Run a fresh-session Pi architect, validate structured verdicts, feed review feedback into automatic retries and handle failures/cancellation. |
 | 4 | Planning Modes & Project Context | Done | Implement real TDD document-driven planning, Direct Testing app investigation, UI/API scenario classification and latest-only project description. |
@@ -15,3 +15,6 @@
 | 11 | Deployment & Production Launch | Done | Add CI/CD, production deployment, backups and migrations, load/failure testing, security review and launch checklist. |
 | 12 | Settings & UI-Managed Allowed Hosts | Done | Add Settings tab and persistent add/delete of test-asset allowed hosts applied dynamically to validation and workspaces. |
 | 13 | Project Description Lifecycle | Done | Add MCP read tool, rename save→update description tool/kind, and encourage saving important work discoveries to the main description. |
+| 14 | Legacy Asset Removal & Clean Bootstrap | Done | Remove legacy fixtures, seed data, modes/defaults/credentials, client and instructions; add clean generic single-project bootstrap and regression guards. |
+
+Phase 14 is complete; see `phase_14_remove_demo.md` for the plan and `phase_14_report.md` for the completion report.

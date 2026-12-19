@@ -23,7 +23,7 @@ export interface PreparedWorkspace {
   branch: string;
   workspacePath: string;
   testAssetsPath: string;
-  nodeModulesLinked: boolean;
+  sharedDependenciesLinked: boolean;
 }
 
 export interface LocalCommitResult {
@@ -36,7 +36,7 @@ export interface LocalCommitResult {
 export interface PreparedReviewWorkspace {
   workspacePath: string;
   testAssetsPath: string;
-  nodeModulesLinked: boolean;
+  sharedDependenciesLinked: boolean;
   baseRef: string;
 }
 
@@ -239,7 +239,7 @@ function ensureExcludeEntry(repoPath: string, patterns: string[]): void {
   }
 }
 
-function linkSharedNodeModules(sourceDir: string, targetDir: string): boolean {
+function linkSharedDependencies(sourceDir: string, targetDir: string): boolean {
   if (fs.existsSync(targetDir)) return true;
   const candidate = path.join(sourceDir, 'node_modules');
   if (!fs.existsSync(candidate)) return false;
@@ -290,7 +290,7 @@ function ensureCanonicalTestAssets(config: Config, repoPath: string): void {
 function ensureSharedRepoFiles(config: Config, repoPath: string): void {
   ensureExcludeEntry(repoPath, ['test_assets.yaml', 'node_modules', 'node_modules/']);
   if (fs.existsSync(config.testRepoTemplatePath)) {
-    linkSharedNodeModules(config.testRepoTemplatePath, path.join(repoPath, 'node_modules'));
+    linkSharedDependencies(config.testRepoTemplatePath, path.join(repoPath, 'node_modules'));
   }
   ensureCanonicalTestAssets(config, repoPath);
 }
@@ -401,7 +401,7 @@ export function ensureTestRepo(config: Config): string {
   }
 
   ensureExcludeEntry(config.testRepoPath, ['test_assets.yaml', 'node_modules', 'node_modules/']);
-  linkSharedNodeModules(templatePath, path.join(config.testRepoPath, 'node_modules'));
+  linkSharedDependencies(templatePath, path.join(config.testRepoPath, 'node_modules'));
 
   // Ensure the canonical test_assets.yaml exists and is initialized from template/defaults.
   ensureCanonicalTestAssets(config, config.testRepoPath);
@@ -410,7 +410,7 @@ export function ensureTestRepo(config: Config): string {
     runGit(config, config.testRepoPath, ['add', '-A']);
     const staged = runGit(config, config.testRepoPath, ['diff', '--cached', '--name-only']);
     if (staged) {
-      runGit(config, config.testRepoPath, ['commit', '-m', 'chore: initialize demo E2E test repository']);
+      runGit(config, config.testRepoPath, ['commit', '-m', 'chore: initialize E2E test repository']);
     }
   }
 
@@ -418,7 +418,7 @@ export function ensureTestRepo(config: Config): string {
   if (!gitSucceeds(config, config.testRepoPath, ['rev-parse', '--verify', 'HEAD'])) {
     fs.writeFileSync(path.join(config.testRepoPath, '.gitkeep'), '', 'utf8');
     runGit(config, config.testRepoPath, ['add', '-A']);
-    runGit(config, config.testRepoPath, ['commit', '-m', 'chore: initialize demo E2E test repository']);
+    runGit(config, config.testRepoPath, ['commit', '-m', 'chore: initialize E2E test repository']);
   }
 
   return config.testRepoPath;
@@ -482,7 +482,7 @@ export function prepareWorkspace(config: Config, requestId: string): PreparedWor
   // Validate the copied file early; this catches a corrupt/invalid canonical config before spawning Pi.
   readTestAssetsFile(workspaceAssets, false, getEffectiveAllowedHosts(config));
 
-  const nodeModulesLinked = linkSharedNodeModules(
+  const sharedDependenciesLinked = linkSharedDependencies(
     repoPath,
     path.join(workspacePath, 'node_modules'),
   );
@@ -491,7 +491,7 @@ export function prepareWorkspace(config: Config, requestId: string): PreparedWor
     branch,
     workspacePath,
     testAssetsPath: workspaceAssets,
-    nodeModulesLinked,
+    sharedDependenciesLinked,
   };
 }
 
@@ -615,11 +615,11 @@ export function prepareReviewWorkspace(
     config,
     workspacePath,
   );
-  const nodeModulesLinked = linkSharedNodeModules(
+  const sharedDependenciesLinked = linkSharedDependencies(
     repoPath,
     path.join(workspacePath, 'node_modules'),
   );
-  return { workspacePath, testAssetsPath, nodeModulesLinked, baseRef };
+  return { workspacePath, testAssetsPath, sharedDependenciesLinked, baseRef };
 }
 
 export function cleanupReviewWorkspace(

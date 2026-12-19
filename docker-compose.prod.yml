@@ -1,5 +1,5 @@
 # Production single-host deployment for the hardened manager image pulled from GHCR.
-# No demo-app, no image build, no demo credentials/seeding. See docs/PRODUCTION_DEPLOYMENT.md.
+# No image build and no default credentials. See docs/PRODUCTION_DEPLOYMENT.md.
 services:
   manager:
     image: ${MANAGER_IMAGE:-ghcr.io/festoinc/ainella:latest}
@@ -24,8 +24,7 @@ services:
       - "${MANAGER_BIND_ADDRESS:-127.0.0.1}:${MANAGER_PORT:-8787}:8787"
     environment:
       NODE_ENV: production
-      ALLOW_DEMO_MODE: ${ALLOW_DEMO_MODE:-false}
-      SEED_DEMO: ${SEED_DEMO:-false}
+      PROJECT_NAME: ${PROJECT_NAME:-My Project}
       UI_USERNAME: ${UI_USERNAME:-admin}
       UI_PASSWORD: ${UI_PASSWORD:-}
       UI_PASSWORD_FILE: ${UI_PASSWORD_FILE:-}
@@ -54,7 +53,7 @@ services:
       TEST_ENV_KEYS: ${TEST_ENV_KEYS:-}
       TEST_ENV_FILE: ${TEST_ENV_FILE:-}
       TEST_REPO_PATH: /data/test-repo
-      TEST_REPO_TEMPLATE_PATH: /app/fixtures/demo-e2e
+      TEST_REPO_TEMPLATE_PATH: /app/fixtures/e2e-template
       WORKSPACE_ROOT: /data/workspaces
       REVIEW_WORKSPACE_ROOT: /data/review-workspaces
       WORKER_ENABLED: ${WORKER_ENABLED:-true}

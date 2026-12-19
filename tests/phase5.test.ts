@@ -39,7 +39,7 @@ import {
 const FAKE_TEST_SCRIPT = path.resolve('tests/fake-test-command.mjs');
 
 const TEST_ENV_KEYS_TO_CLEAN = [
-  'DEMO_API_KEY',
+  'TEST_API_KEY',
   'OTHER_TEST_VAR',
   'GLOBAL_TEST_VAR',
   'MISSING_TEST_KEY',
@@ -69,12 +69,12 @@ function fakeTestCommand(planPath: string, capturePath?: string): string {
 function setProjectConfig(runtime: any, patch: Record<string, unknown>): void {
   const row = runtime.db
     .prepare('SELECT config_json FROM projects WHERE id = ?')
-    .get('prj_demo_notes') as { config_json: string };
+    .get('prj_test_app') as { config_json: string };
   const current = JSON.parse(row.config_json || '{}');
   const next = { ...current, ...patch };
   runtime.db
     .prepare('UPDATE projects SET config_json = ?, updated_at = ? WHERE id = ?')
-    .run(JSON.stringify(next), new Date().toISOString(), 'prj_demo_notes');
+    .run(JSON.stringify(next), new Date().toISOString(), 'prj_test_app');
 }
 
 function submitRequest(
@@ -85,7 +85,7 @@ function submitRequest(
   extra: Record<string, unknown> = {},
 ): string {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: kind as any,
     input,
     maxAttempts,
@@ -148,7 +148,7 @@ function applyLinksAndResults(
   results: Array<{ testFile: string; testName: string; status: 'passed' | 'failed' | 'skipped' }>,
 ): void {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: 'fix_tests',
     status: 'reviewing',
     input: { scenario_ids: [scenarioId] },
@@ -368,25 +368,25 @@ describe('Phase 5 restricted test environment', () => {
     expect(isForbiddenTestEnvKey('PI_PROVIDER_API_KEY', 'opencode-go')).toBe(true);
     expect(isForbiddenTestEnvKey('OPENCODE_API_KEY', 'opencode-go')).toBe(true);
     expect(isForbiddenTestEnvKey('MCP_AUTH_TOKEN', 'opencode-go')).toBe(true);
-    expect(isForbiddenTestEnvKey('DEMO_API_KEY', 'opencode-go')).toBe(false);
+    expect(isForbiddenTestEnvKey('TEST_API_KEY', 'opencode-go')).toBe(false);
 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ainella-phase5-env-'));
     try {
       const envFile = path.join(dir, 'test.env');
       fs.writeFileSync(
         envFile,
-        'OTHER_TEST_VAR=from-file-value\nGLOBAL_TEST_VAR=global-file-value\nDEMO_API_KEY=file-should-not-win\n',
+        'OTHER_TEST_VAR=from-file-value\nGLOBAL_TEST_VAR=global-file-value\nTEST_API_KEY=file-should-not-win\n',
         'utf8',
       );
       const built = buildRestrictedTestEnv({
-        projectTestEnvKeys: ['DEMO_API_KEY', 'OTHER_TEST_VAR', 'MISSING_KEY'],
+        projectTestEnvKeys: ['TEST_API_KEY', 'OTHER_TEST_VAR', 'MISSING_KEY'],
         globalTestEnvKeys: ['OTHER_TEST_VAR', 'GLOBAL_TEST_VAR', 'PI_PROVIDER_API_KEY'],
         testEnvFile: envFile,
         provider: 'opencode-go',
         sourceEnv: {
           PATH: '/usr/bin',
           HOME: '/home/test',
-          DEMO_API_KEY: 'process-value',
+          TEST_API_KEY: 'process-value',
           PI_PROVIDER_API_KEY: 'provider-secret',
           OPENCODE_API_KEY: 'opencode-secret',
           MCP_AUTH_TOKEN: 'mcp-secret',
@@ -399,7 +399,7 @@ describe('Phase 5 restricted test environment', () => {
       });
       expect(built.env.PATH).toBe('/usr/bin');
       expect(built.env.HOME).toBe('/home/test');
-      expect(built.env.DEMO_API_KEY).toBe('process-value');
+      expect(built.env.TEST_API_KEY).toBe('process-value');
       expect(built.env.OTHER_TEST_VAR).toBe('from-file-value');
       expect(built.env.GLOBAL_TEST_VAR).toBe('global-file-value');
       expect(built.env.PLAYWRIGHT_JSON_OUTPUT_FILE).toBe('/tmp/report.json');
@@ -409,7 +409,7 @@ describe('Phase 5 restricted test environment', () => {
       expect(built.env.MCP_AUTH_TOKEN).toBeUndefined();
       expect(built.env.UNRELATED_SECRET).toBeUndefined();
       expect(built.configuredKeys).toEqual([
-        'DEMO_API_KEY',
+        'TEST_API_KEY',
         'OTHER_TEST_VAR',
         'GLOBAL_TEST_VAR',
       ]);
@@ -455,14 +455,14 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       });
       const base = await startServer(runtime);
       runtime.startWorker();
-      const requestId = submitCreateTest(runtime, 'scn_seed_5', 1);
+      const requestId = submitCreateTest(runtime, 'scn_fixture_5', 1);
       await waitFor(
         () => getRequest(runtime.db, requestId)?.status === 'approved',
         15000,
         'phase5 parsed report approval',
       );
 
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === requestId,
       );
       expect(runs).toHaveLength(1);
@@ -475,7 +475,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         expect.arrayContaining([
           expect.objectContaining({
             testFile: generatedFile,
-            testName: 'fake generated coverage for scn_seed_5',
+            testName: 'fake generated coverage for scn_fixture_5',
             status: 'passed',
           }),
           expect.objectContaining({
@@ -486,11 +486,11 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         ]),
       );
 
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenario.links).toHaveLength(1);
       expect(scenario.links[0]).toMatchObject({
         testFile: generatedFile,
-        testName: 'fake generated coverage for scn_seed_5',
+        testName: 'fake generated coverage for scn_fixture_5',
         latestStatus: 'passed',
       });
       expect(scenario.coverage).toBe('covered');
@@ -541,7 +541,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         testEnvKeys: [],
       });
       runtime.startWorker();
-      const requestId = submitCreateTest(runtime, 'scn_seed_5', 2);
+      const requestId = submitCreateTest(runtime, 'scn_fixture_5', 2);
       await waitFor(
         () => getRequest(runtime.db, requestId)?.status === 'approved',
         20000,
@@ -558,12 +558,12 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       expect(invalidEvent?.message).toContain('Invalid scenario-to-test link');
       expect(invalidEvent?.message).toContain('wrong title');
       expect(invalidEvent?.message).toContain('Available parsed test titles');
-      expect(invalidEvent?.message).toContain('fake generated coverage for scn_seed_5');
+      expect(invalidEvent?.message).toContain('fake generated coverage for scn_fixture_5');
       const invalidData = invalidEvent?.data as any;
       expect(invalidData.invalidLinks[0].testName).toContain('wrong title');
       expect(
         invalidData.availableTests.some((item: string) =>
-          item.includes('fake generated coverage for scn_seed_5'),
+          item.includes('fake generated coverage for scn_fixture_5'),
         ),
       ).toBe(true);
       expect(events.map((event) => event.type)).toEqual(
@@ -575,15 +575,15 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       expect(worker1.prompt).toContain('COMPLETE desired link set');
       expect(worker2.prompt).toContain('PREVIOUS ATTEMPT VALIDATION ERRORS');
       expect(worker2.prompt).toContain('wrong title');
-      expect(worker2.prompt).toContain('fake generated coverage for scn_seed_5');
+      expect(worker2.prompt).toContain('fake generated coverage for scn_fixture_5');
       expect(worker2.prompt).toContain('Available parsed test titles');
 
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenario.links).toHaveLength(1);
-      expect(scenario.links[0].testName).toBe('fake generated coverage for scn_seed_5');
+      expect(scenario.links[0].testName).toBe('fake generated coverage for scn_fixture_5');
       expect(scenario.links[0].latestStatus).toBe('passed');
       expect(scenario.coverage).toBe('covered');
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === requestId,
       );
       expect(runs).toHaveLength(1);
@@ -605,7 +605,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         testEnvKeys: [],
       });
       runtime.startWorker();
-      const requestId = submitCreateTest(runtime, 'scn_seed_5', 2);
+      const requestId = submitCreateTest(runtime, 'scn_fixture_5', 2);
       await waitFor(
         () => getRequest(runtime.db, requestId)?.status === 'failed',
         20000,
@@ -617,13 +617,13 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       expect(request.attempt).toBe(2);
       expect(request.error).toContain('Invalid scenario-to-test link');
       expect(request.error).toContain('wrong title');
-      expect(request.error).toContain('fake generated coverage for scn_seed_5');
+      expect(request.error).toContain('fake generated coverage for scn_fixture_5');
 
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenario.links).toHaveLength(0);
       expect(scenario.coverage).toBe('uncovered');
       expect(
-        getTestRuns(runtime.db, 'prj_demo_notes', 50).filter((run) => run.requestId === requestId),
+        getTestRuns(runtime.db, 'prj_test_app', 50).filter((run) => run.requestId === requestId),
       ).toHaveLength(0);
 
       const events = getEvents(runtime.db, requestId);
@@ -633,7 +633,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       );
       const worker2 = captureFile(envDir, 'worker', `${requestId}-attempt-2`);
       expect(worker2.prompt).toContain('PREVIOUS ATTEMPT VALIDATION ERRORS');
-      expect(worker2.prompt).toContain('fake generated coverage for scn_seed_5');
+      expect(worker2.prompt).toContain('fake generated coverage for scn_fixture_5');
 
       const artifacts = getArtifacts(runtime.db, { requestId });
       const reports = artifacts.filter((artifact) => artifact.kind === 'playwright_report');
@@ -653,27 +653,27 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
 
   it('replaces links only for mentioned scenarios, dedupes and recalculates coverage', async () => {
     const { runtime } = await createTestRuntime();
-    const beforeScenario2 = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_2')!
+    const beforeScenario2 = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_2')!
       .links.map((link) => `${link.testFile}::${link.testName}`)
       .sort();
-    const beforeScenario1 = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_1')!
+    const beforeScenario1 = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_1')!
       .links.map((link) => link.testFile);
-    expect(beforeScenario1).toContain('tests/notes.create.test.ts');
+    expect(beforeScenario1).toContain('tests/app.create.test.ts');
 
     const request = createRequest(runtime.db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'create_test',
       status: 'reviewing',
-      input: { scenario_ids: ['scn_seed_1'] },
+      input: { scenario_ids: ['scn_fixture_1'] },
       maxAttempts: 1,
     });
     const { startedAt, finishedAt } = nextRunTimes();
     const output: WorkerOutput = {
       summary: 'Replacement links',
       tests: [
-        { scenarioId: 'scn_seed_1', testFile: 'tests/replacement.spec.ts', testName: 'new replacement test' },
-        { scenarioId: 'scn_seed_1', testFile: 'tests/replacement.spec.ts', testName: 'new replacement test' },
-        { scenarioId: 'scn_seed_1', testFile: 'tests/replacement-two.spec.ts', testName: 'second replacement test' },
+        { scenarioId: 'scn_fixture_1', testFile: 'tests/replacement.spec.ts', testName: 'new replacement test' },
+        { scenarioId: 'scn_fixture_1', testFile: 'tests/replacement.spec.ts', testName: 'new replacement test' },
+        { scenarioId: 'scn_fixture_1', testFile: 'tests/replacement-two.spec.ts', testName: 'second replacement test' },
       ],
       testRun: {
         command: 'fake',
@@ -690,7 +690,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
     };
     applyWorkerOutput(runtime.db, request, output, runtime.config.artifactsDir);
 
-    const afterScenario1 = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_1')!;
+    const afterScenario1 = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_1')!;
     expect(
       afterScenario1.links.map((link) => `${link.testFile}::${link.testName}`).sort(),
     ).toEqual([
@@ -700,21 +700,21 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
     expect(afterScenario1.links.every((link) => link.latestStatus === 'passed')).toBe(true);
     expect(afterScenario1.coverage).toBe('covered');
 
-    const afterScenario2 = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_2')!;
+    const afterScenario2 = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_2')!;
     expect(
       afterScenario2.links.map((link) => `${link.testFile}::${link.testName}`).sort(),
     ).toEqual(beforeScenario2);
 
     // Helper can also explicitly clear/replace links for a scenario.
-    replaceScenarioTestLinks(runtime.db, 'scn_seed_1', []);
-    expect(getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_1')!.coverage).toBe(
+    replaceScenarioTestLinks(runtime.db, 'scn_fixture_1', []);
+    expect(getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_1')!.coverage).toBe(
       'uncovered',
     );
   });
 
   it('implements exact coverage semantics including skipped, no result and latest-per-test wins', async () => {
     const { runtime } = await createTestRuntime();
-    expect(getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_6')!.coverage).toBe(
+    expect(getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_6')!.coverage).toBe(
       'uncovered',
     );
 
@@ -722,29 +722,29 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       { testFile: 'tests/cov-a.spec.ts', testName: 'test A' },
       { testFile: 'tests/cov-b.spec.ts', testName: 'test B' },
     ];
-    applyLinksAndResults(runtime, 'scn_seed_5', links, [
+    applyLinksAndResults(runtime, 'scn_fixture_5', links, [
       { ...links[0], status: 'passed' },
       { ...links[1], status: 'failed' },
     ]);
-    let scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+    let scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
     expect(scenario.links.map((link) => link.latestStatus)).toEqual(['passed', 'failed']);
     expect(scenario.coverage).toBe('failing');
 
     // Latest result per test file+name wins: B now passes, so all linked tests pass.
-    applyLinksAndResults(runtime, 'scn_seed_5', links, [
+    applyLinksAndResults(runtime, 'scn_fixture_5', links, [
       { ...links[0], status: 'skipped' },
       { ...links[1], status: 'passed' },
     ]);
-    scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+    scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
     expect(scenario.links.map((link) => link.latestStatus)).toEqual(['skipped', 'passed']);
     expect(scenario.coverage).toBe('unknown');
 
     // Newer passed result for A wins over older skipped, and B's latest passed remains -> covered.
-    applyLinksAndResults(runtime, 'scn_seed_5', links, [
+    applyLinksAndResults(runtime, 'scn_fixture_5', links, [
       { ...links[0], status: 'passed' },
       { ...links[1], status: 'passed' },
     ]);
-    scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+    scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
     expect(scenario.links.every((link) => link.latestStatus === 'passed')).toBe(true);
     expect(scenario.coverage).toBe('covered');
 
@@ -753,27 +753,27 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       ...links,
       { testFile: 'tests/not-run.spec.ts', testName: 'never executed' },
     ];
-    applyLinksAndResults(runtime, 'scn_seed_5', linksWithNoResult, [
+    applyLinksAndResults(runtime, 'scn_fixture_5', linksWithNoResult, [
       { ...links[0], status: 'passed' },
       { ...links[1], status: 'passed' },
     ]);
-    scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+    scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
     expect(scenario.links.find((link) => link.testFile === 'tests/not-run.spec.ts')?.latestStatus).toBeNull();
     expect(scenario.coverage).toBe('unknown');
 
     // A newer failure (including a flaky/failed outcome parsed earlier) makes coverage failing.
-    applyLinksAndResults(runtime, 'scn_seed_5', links, [
+    applyLinksAndResults(runtime, 'scn_fixture_5', links, [
       { ...links[0], status: 'passed' },
       { ...links[1], status: 'failed' },
     ]);
-    scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+    scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
     expect(scenario.coverage).toBe('failing');
   });
 
   it(
     'passes only configured test env keys, supports TEST_ENV_FILE, filters provider/MCP secrets and redacts values',
     async () => {
-      process.env.DEMO_API_KEY = 'phase5-demo-api-secret-123';
+      process.env.TEST_API_KEY = 'phase5-test-api-secret-123';
       process.env.PI_PROVIDER_API_KEY = 'phase5-provider-secret-123';
       process.env.OPENCODE_API_KEY = 'phase5-opencode-secret-123';
       process.env.MCP_AUTH_TOKEN = 'phase5-mcp-secret-123';
@@ -789,19 +789,19 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       const envFile = path.join(dir, 'test.env');
       fs.writeFileSync(
         envFile,
-        'OTHER_TEST_VAR=phase5-from-file-secret-456\nDEMO_API_KEY=phase5-file-should-lose\n',
+        'OTHER_TEST_VAR=phase5-from-file-secret-456\nTEST_API_KEY=phase5-file-should-lose\n',
         'utf8',
       );
       runtime.config.testEnvFile = envFile;
       const planPath = writeTestPlan(dir, {
         report: 'missing',
-        stdoutEnvKeys: ['DEMO_API_KEY', 'OTHER_TEST_VAR'],
+        stdoutEnvKeys: ['TEST_API_KEY', 'OTHER_TEST_VAR'],
         exitCode: 0,
       });
       setProjectConfig(runtime, {
         testCommand: fakeTestCommand(planPath, capturePath),
         testTimeoutSeconds: 10,
-        testEnvKeys: ['DEMO_API_KEY', 'MISSING_TEST_KEY'],
+        testEnvKeys: ['TEST_API_KEY', 'MISSING_TEST_KEY'],
       });
       runtime.startWorker();
       const requestId = submitRequest(runtime, 'plan_scenario', {
@@ -817,7 +817,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       const captured = JSON.parse(fs.readFileSync(capturePath, 'utf8')) as {
         env: Record<string, string>;
       };
-      expect(captured.env.DEMO_API_KEY).toBe('phase5-demo-api-secret-123');
+      expect(captured.env.TEST_API_KEY).toBe('phase5-test-api-secret-123');
       expect(captured.env.OTHER_TEST_VAR).toBe('phase5-from-file-secret-456');
       expect(captured.env.PLAYWRIGHT_JSON_OUTPUT_FILE).toContain(
         `playwright-report-attempt-1.json`,
@@ -839,14 +839,14 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       expect(forbiddenEvent?.message).toContain('MCP_AUTH_TOKEN');
       expect(events.map((event) => event.type)).toContain('test_report_unavailable');
 
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === requestId,
       );
       expect(runs).toHaveLength(1);
       expect(runs[0].results).toEqual([]);
       expect(runs[0].output).toContain('[REDACTED]');
       const secrets = [
-        'phase5-demo-api-secret-123',
+        'phase5-test-api-secret-123',
         'phase5-from-file-secret-456',
         'phase5-provider-secret-123',
         'phase5-opencode-secret-123',
@@ -857,7 +857,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       const persisted = [
         JSON.stringify(getRequest(runtime.db, requestId)),
         JSON.stringify(getEvents(runtime.db, requestId)),
-        JSON.stringify(getTestRuns(runtime.db, 'prj_demo_notes', 50)),
+        JSON.stringify(getTestRuns(runtime.db, 'prj_test_app', 50)),
         JSON.stringify(getArtifacts(runtime.db, { requestId })),
         ...listFilesWithContent(path.join(runtime.config.artifactsDir, requestId)).map(
           (entry) => entry.content,
@@ -897,7 +897,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         12000,
         'request command override',
       );
-      const overrideRun = getTestRuns(runtime.db, 'prj_demo_notes', 50).find(
+      const overrideRun = getTestRuns(runtime.db, 'prj_test_app', 50).find(
         (run) => run.requestId === overrideId,
       )!;
       expect(overrideRun.command).toBe(requestCommand);
@@ -916,7 +916,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         12000,
         'project command precedence',
       );
-      const projectRun = getTestRuns(runtime.db, 'prj_demo_notes', 50).find(
+      const projectRun = getTestRuns(runtime.db, 'prj_test_app', 50).find(
         (run) => run.requestId === projectId,
       )!;
       expect(projectRun.command).toContain('project-command');
@@ -935,7 +935,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         12000,
         'project timeout run',
       );
-      const timeoutRun = getTestRuns(runtime.db, 'prj_demo_notes', 50).find(
+      const timeoutRun = getTestRuns(runtime.db, 'prj_test_app', 50).find(
         (run) => run.requestId === timeoutId,
       )!;
       expect(timeoutRun.status).toBe('failed');
@@ -963,7 +963,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       setProjectConfig(runtime, { testEnvKeys: [], testTimeoutSeconds: 10 });
       runtime.startWorker();
 
-      const missingId = submitCreateTest(runtime, 'scn_seed_5', 1, {
+      const missingId = submitCreateTest(runtime, 'scn_fixture_5', 1, {
         test_command: fakeTestCommand(missingPlan),
       });
       await waitFor(
@@ -973,7 +973,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       );
       const missingRequest = getRequest(runtime.db, missingId)!;
       expect(missingRequest.status).toBe('approved');
-      const missingRun = getTestRuns(runtime.db, 'prj_demo_notes', 50).find(
+      const missingRun = getTestRuns(runtime.db, 'prj_test_app', 50).find(
         (run) => run.requestId === missingId,
       )!;
       expect(missingRun.status).toBe('passed');
@@ -989,12 +989,12 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
           (artifact) => artifact.kind === 'playwright_report',
         ),
       ).toBe(false);
-      const scenarioAfterMissing = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenarioAfterMissing = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenarioAfterMissing.links).toHaveLength(1);
       expect(scenarioAfterMissing.links[0].latestStatus).toBeNull();
       expect(scenarioAfterMissing.coverage).toBe('unknown');
 
-      const invalidId = submitCreateTest(runtime, 'scn_seed_6', 1, {
+      const invalidId = submitCreateTest(runtime, 'scn_fixture_6', 1, {
         test_command: fakeTestCommand(invalidPlan),
       });
       await waitFor(
@@ -1004,7 +1004,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
       );
       const invalidRequest = getRequest(runtime.db, invalidId)!;
       expect(invalidRequest.status).toBe('approved');
-      const invalidRun = getTestRuns(runtime.db, 'prj_demo_notes', 50).find(
+      const invalidRun = getTestRuns(runtime.db, 'prj_test_app', 50).find(
         (run) => run.requestId === invalidId,
       )!;
       expect(invalidRun.status).toBe('failed');
@@ -1058,7 +1058,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         runtime.db.prepare('SELECT COUNT(*) AS count FROM test_runs').get() as { count: number }
       ).count;
       runtime.startWorker();
-      const requestId = submitCreateTest(runtime, 'scn_seed_5', 1);
+      const requestId = submitCreateTest(runtime, 'scn_fixture_5', 1);
       await waitFor(
         () => getRequest(runtime.db, requestId)?.status === 'approved',
         15000,
@@ -1067,7 +1067,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
 
       const request = getRequest(runtime.db, requestId)!;
       expect(request.status).toBe('approved');
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === requestId,
       );
       expect(runs).toHaveLength(1);
@@ -1077,7 +1077,7 @@ describe('Phase 5 worker pipeline, validation and coverage', () => {
         runtime.db.prepare('SELECT COUNT(*) AS count FROM test_runs').get() as { count: number }
       ).count;
       expect(finalRunCount).toBe(initialRunCount + 1);
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenario.links).toHaveLength(1);
       expect(scenario.links[0].latestStatus).toBe('passed');
       expect(scenario.coverage).toBe('covered');

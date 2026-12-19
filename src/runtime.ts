@@ -2,7 +2,7 @@ import type { Express } from 'express';
 import { createApp } from './app.js';
 import { validateProductionGuard, type Config } from './config.js';
 import { openDb, openReadOnlyDb, type Db } from './db.js';
-import { seedDemoIfConfigured } from './seed.js';
+import { ensureDefaultProject } from './projectBootstrap.js';
 import { ensureTestRepo } from './workspace.js';
 import { createAgentRunner, Worker } from './worker.js';
 import { configureLoggerFromConfig, logger } from './logger.js';
@@ -49,7 +49,7 @@ export function createRuntime(config: Config): Runtime {
     };
     // Ensure config snapshot stays aligned with persisted authority.
     config.testAssetAllowedHosts = getEffectiveAllowedHosts(config);
-    seedDemoIfConfigured(db, config);
+    ensureDefaultProject(db, config);
     ensureTestRepo(config);
   } catch (error) {
     config.testAssetAllowedHostsProvider = previousProvider;

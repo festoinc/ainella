@@ -4,7 +4,7 @@ import { loadTestAssets } from '../helpers/test-assets';
 test('test_assets.yaml is valid and loaded from the workspace', () => {
   const config = loadTestAssets();
   expect(config.version).toBe(1);
-  expect(config.assets.length).toBeGreaterThan(0);
+  expect(Array.isArray(config.assets)).toBe(true);
   for (const asset of config.assets) {
     expect(asset.id.length).toBeGreaterThan(0);
     expect(['ui', 'api']).toContain(asset.type);

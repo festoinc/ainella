@@ -357,7 +357,7 @@ export function TestAssetsPage({ onOpenSettings }: { onOpenSettings?: () => void
                     <Input
                       value={row.id}
                       onChange={(event) => updateRow(assetIndex, { id: event.target.value })}
-                      placeholder="demo-ui"
+                      placeholder="app-ui"
                     />
                   </label>
                   <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
@@ -365,7 +365,7 @@ export function TestAssetsPage({ onOpenSettings }: { onOpenSettings?: () => void
                     <Input
                       value={row.label}
                       onChange={(event) => updateRow(assetIndex, { label: event.target.value })}
-                      placeholder="Demo Notes UI"
+                      placeholder="My Application UI"
                     />
                   </label>
                   <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
@@ -373,7 +373,7 @@ export function TestAssetsPage({ onOpenSettings }: { onOpenSettings?: () => void
                     <Input
                       value={row.url}
                       onChange={(event) => updateRow(assetIndex, { url: event.target.value })}
-                      placeholder="http://demo-app:3100"
+                      placeholder="https://app.example.com"
                     />
                   </label>
                   <label className="space-y-1.5 text-xs font-medium text-muted-foreground">

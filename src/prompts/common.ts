@@ -2,7 +2,7 @@ import type { ReviewSummary } from '../types.js';
 import type { TestAssetsConfig } from '../testAssets.js';
 
 export const NO_APP_SOURCE_BOUNDARY = `CRITICAL BOUNDARY — NO APPLICATION SOURCE CODE
-- There is NO application source code in this workspace or container. Do not search for, request, or attempt to inspect the application's implementation, repository, documentation files from an app repo, or fixtures/demo-app. They are intentionally unavailable.
+- There is NO application source code in this workspace or container. Do not search for, request, or attempt to inspect the application's implementation, repository, or documentation files from an app repository. They are intentionally unavailable.
 - Interact with the application ONLY through the configured UI/API URLs declared in ./test_assets.yaml.
 - ./test_assets.yaml EXISTS in the workspace root. It has this schema:
   version: 1
@@ -21,7 +21,7 @@ export const MANAGERIAL_TASK_GUIDANCE = `MANAGERIAL TASK GUIDANCE
 - You own the technical investigation and implementation: inspect the live app through configured test assets, choose selectors/interactions/waits, write and run Playwright tests, and validate outcomes yourself.`;
 
 export const ARCHITECT_BOUNDARY = `CRITICAL BOUNDARY — NO APPLICATION SOURCE CODE
-- There is NO application source code in this review workspace or container. Do not search for, request, or attempt to inspect the application's implementation, repository, documentation files from an app repo, or fixtures/demo-app. They are intentionally unavailable.
+- There is NO application source code in this review workspace or container. Do not search for, request, or attempt to inspect the application's implementation, repository, or documentation files from an app repository. They are intentionally unavailable.
 - Evaluate the worker ONLY through the E2E test repository, tests, worker result, test command output, evidence, diffs/commits, artifacts and the configured test asset URLs in ./test_assets.yaml.
 - ./test_assets.yaml exists untracked in the review workspace root and is readable at runtime. It contains credentials. Do NOT hardcode, print, copy, quote or leak credential values in findings, summaries, logs, review.json, artifacts or any output.
 - You are reviewing in a disposable detached worktree at the worker commit. Do not push to any remote and do not attempt to mutate the worker branch.

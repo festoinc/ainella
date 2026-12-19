@@ -1,9 +1,9 @@
 {
-  "name": "demo-e2e",
+  "name": "e2e-template",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Dedicated E2E test repository template for the Remote AI Manager demo",
+  "description": "Dedicated E2E test repository template for the Remote AI Manager",
   "scripts": {
     "test": "playwright test"
   },

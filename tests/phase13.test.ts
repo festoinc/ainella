@@ -107,14 +107,14 @@ describe('Phase 13 get_project_description', () => {
     ).toEqual(expect.arrayContaining(['raw_input', 'idempotency_key']))
 
     const before = await call('get_project_description', {})
-    expect(before.project_id).toBe('prj_demo_notes')
-    expect(before.project_name).toBe('Demo Notes API')
-    expect(before.description_md).toContain('# Demo Notes API')
+    expect(before.project_id).toBe('prj_test_app')
+    expect(before.project_name).toBe('Test Application')
+    expect(before.description_md).toContain('# Test Application')
     expect(before.description_md).toContain('Must reject empty or whitespace-only titles')
     expect(before.description_content).toMatchObject({
-      summary: 'A small notes API used to demonstrate the Remote AI Manager workflow.',
-      goals: ['Create, list, read and delete notes', 'Reject invalid note titles'],
-      constraints: ['Must reject empty or whitespace-only titles', 'Must never return another tenant note'],
+      summary: 'A small task application used to exercise the QA workflow.',
+      goals: ['Create, list, read and delete items', 'Reject invalid item titles'],
+      constraints: ['Must reject empty or whitespace-only titles', 'Must never return another tenant item'],
     })
     expect(typeof before.description_updated_at).toBe('string')
     expect(Number.isNaN(Date.parse(before.description_updated_at))).toBe(false)
@@ -134,8 +134,6 @@ describe('Phase 13 get_project_description', () => {
       config.mcpAuthToken,
       config.uiPassword,
       config.piProviderApiKey,
-      'demo-password',
-      'demo-token',
     ]) {
       expect(serialized).not.toContain(secret)
     }
@@ -155,7 +153,8 @@ describe('Phase 13 get_project_description', () => {
   })
 
   it('returns structured NOT_FOUND when no project is configured', async () => {
-    const { runtime } = await createTestRuntime({ seedDemo: false, workerEnabled: false })
+    const { runtime } = await createTestRuntime({ workerEnabled: false })
+    runtime.db.prepare('DELETE FROM projects').run()
     expect(getFirstProject(runtime.db)).toBeNull()
     const base = await startServer(runtime)
     const { call, callRaw } = await connectMcp(base)
@@ -208,10 +207,10 @@ describe('Phase 13 update_project_description lifecycle', () => {
     expect((firstRequest.result as any).applied.descriptionVersion).toBeUndefined()
 
     const afterFirst = await call('get_project_description', {})
-    expect(afterFirst.project_id).toBe('prj_demo_notes')
+    expect(afterFirst.project_id).toBe('prj_test_app')
     expect(afterFirst.description_md).toContain('Fake Pi Project Description')
     expect(afterFirst.description_md).toContain(firstRaw)
-    expect(afterFirst.description_md).not.toContain('# Demo Notes API')
+    expect(afterFirst.description_md).not.toContain('# Test Application')
     expect(afterFirst.description_content.summary).toBe('Fake Pi structured description')
     expect(afterFirst.description_content.rawInput).toBe(firstRaw)
     expect(afterFirst.description_updated_at).toBeTruthy()
@@ -239,7 +238,7 @@ describe('Phase 13 update_project_description lifecycle', () => {
     expect(afterSecond.description_content.rawInput).toBe(secondRaw)
     expect(afterSecond.description_updated_at).not.toBe(afterFirst.description_updated_at)
 
-    const storedProject = getProject(runtime.db, 'prj_demo_notes')!
+    const storedProject = getProject(runtime.db, 'prj_test_app')!
     expect(storedProject.descriptionMd).toContain(secondRaw)
     expect(storedProject.descriptionMd).not.toContain(firstRaw)
     expect(storedProject.descriptionContent.rawInput).toBe(secondRaw)
@@ -738,7 +737,7 @@ describe('Phase 13 schema v8 migration and fresh/seed behavior', () => {
     migrated.close()
   })
 
-  it('uses current schema/request kinds on fresh databases and demo seed data', async () => {
+  it('uses current schema/request kinds on fresh databases and fixture data', async () => {
     const { runtime } = await createTestRuntime({ workerEnabled: false })
     expect(CURRENT_SCHEMA_VERSION).toBe(8)
     expect(getSchemaVersion(runtime.db)).toBe(8)
@@ -808,7 +807,7 @@ describe('Phase 13 static usage guidance, docs and UI consistency', () => {
     expect(count('request_events')).toBe(eventsBefore)
   })
 
-  it('keeps UI types/labels, demo client and README/docs aligned with update_project_description and schema v8', () => {
+  it('keeps UI types/labels, template and README/docs aligned with update_project_description and schema v8', () => {
     expect(kindLabel('update_project_description')).toBe('Update project description')
     expect(kindLabel('save_project_description')).toBe('Update project description')
 
@@ -832,10 +831,8 @@ describe('Phase 13 static usage guidance, docs and UI consistency', () => {
     expect(overviewPage).toContain('Project description')
     expect(overviewPage).toContain('project.descriptionUpdatedAt')
 
-    const demoClient = fs.readFileSync(path.resolve('scripts/demo-client.mjs'), 'utf8')
-    expect(demoClient).toContain("call('get_project_description'")
-    expect(demoClient).toContain("submitAndWait('update_project_description'")
-    expect(demoClient).not.toContain("submitAndWait('save_project_description'")
+    const templateReadme = fs.readFileSync(path.resolve('fixtures/e2e-template/README.md'), 'utf8')
+    expect(templateReadme).toContain('E2E Test Repository Template')
 
     const readme = fs.readFileSync(path.resolve('README.md'), 'utf8')
     expect(readme).toContain('docs/INSTALLATION.md')
@@ -868,7 +865,7 @@ describe('Phase 13 static usage guidance, docs and UI consistency', () => {
     expect(securityDoc).toContain('update_project_description')
 
     const launchDoc = fs.readFileSync(path.resolve('docs/LAUNCH_CHECKLIST.md'), 'utf8')
-    expect(launchDoc).toContain('Phase 2–13')
+    expect(launchDoc).toContain('Phase 2–14')
     expect(launchDoc).toContain('Phase 13 project-description lifecycle')
   })
 })

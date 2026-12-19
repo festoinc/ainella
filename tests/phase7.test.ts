@@ -117,7 +117,6 @@ describe('Phase 7 config and secret file resolution', () => {
       UI_PASSWORD: 'phase7-ui-secret',
       MCP_AUTH_TOKEN: 'phase7-mcp-secret',
       NODE_ENV: 'production',
-      SEED_DEMO: 'false',
       ALLOW_INSECURE_MCP: 'false',
     });
     expect(productionUnset.testAssetAllowedHosts).toEqual([]);
@@ -127,16 +126,15 @@ describe('Phase 7 config and secret file resolution', () => {
       UI_PASSWORD: 'phase7-ui-secret',
       MCP_AUTH_TOKEN: 'phase7-mcp-secret',
       NODE_ENV: 'production',
-      SEED_DEMO: 'false',
-      TEST_ASSET_ALLOWED_HOSTS: ' Demo-App , *.Example.COM , .Legacy.Example ',
+      TEST_ASSET_ALLOWED_HOSTS: ' Test-App , *.Example.COM , .Legacy.Example ',
     });
     expect(production.testAssetAllowedHosts).toEqual([
-      'demo-app',
+      'test-app',
       '*.example.com',
       '*.legacy.example',
     ]);
-    expect(parseAllowedHosts('demo-app,localhost,127.0.0.1')).toEqual([
-      'demo-app',
+    expect(parseAllowedHosts('test-app,localhost,127.0.0.1')).toEqual([
+      'test-app',
       'localhost',
       '127.0.0.1',
     ]);
@@ -268,10 +266,10 @@ describe('Phase 7 UI and MCP authentication', () => {
     const assetsRes = await jsonFetch(base, '/api/test-assets', {}, uiAuth);
     expect(assetsRes.status).toBe(200);
     const assets = (await assetsRes.json()) as any;
-    expect(assets.config.assets[0].credentials.username).toBe('demo@example.com');
-    expect(assets.config.assets[0].credentials.password).toBe('demo-password');
-    expect(assets.config.assets[1].credentials.token).toBe('demo-token');
-    expect(assets.preview).not.toContain('demo-password');
+    expect(assets.config.assets[0].credentials.username).toBe('fixture@example.com');
+    expect(assets.config.assets[0].credentials.password).toBe('fixture-password');
+    expect(assets.config.assets[1].credentials.token).toBe('fixture-token');
+    expect(assets.preview).not.toContain('fixture-password');
 
     const updated = {
       version: 1,
@@ -280,7 +278,7 @@ describe('Phase 7 UI and MCP authentication', () => {
           id: 'phase7-ui',
           label: 'Phase 7 UI',
           type: 'ui',
-          url: 'http://demo-app:3100',
+          url: 'http://test-app:3100',
           credentials: { username: 'phase7-user', password: 'phase7-asset-password' },
         },
       ],
@@ -305,7 +303,7 @@ describe('Phase 7 UI and MCP authentication', () => {
     const putBody = (await putRes.json()) as any;
     expect(putBody.config).toEqual(updated);
     expect(
-      parseTestAssetsYaml(fs.readFileSync(config.testAssetsPath, 'utf8')).assets[0].credentials,
+      parseTestAssetsYaml(fs.readFileSync(config.testAssetsPath, 'utf8'), config.testAssetAllowedHosts).assets[0].credentials,
     ).toEqual(updated.assets[0].credentials);
 
     // /mcp does not use Basic Auth; it requires its own bearer token.
@@ -408,7 +406,7 @@ describe('Phase 7 file-loaded secret runtime and redaction', () => {
       PI_PROVIDER_API_KEY: 'phase7-plain-provider-should-lose',
       PI_PROVIDER_API_KEY_FILE: providerFile,
       ALLOW_INSECURE_MCP: 'false',
-      TEST_ASSET_ALLOWED_HOSTS: 'demo-app,localhost,127.0.0.1',
+      TEST_ASSET_ALLOWED_HOSTS: 'test-app,localhost,127.0.0.1',
       DB_PATH: path.join(dir, 'manager.sqlite'),
       ARTIFACTS_DIR: path.join(dir, 'artifacts'),
       PI_SESSION_DIR: path.join(dir, 'pi-sessions'),
@@ -418,12 +416,11 @@ describe('Phase 7 file-loaded secret runtime and redaction', () => {
       TEST_COMMAND: `node -e "console.log('phase7 fake tests passed')"`,
       TEST_TIMEOUT_SECONDS: '10',
       TEST_REPO_PATH: path.join(dir, 'test-repo'),
-      TEST_REPO_TEMPLATE_PATH: path.resolve('fixtures/demo-e2e'),
+      TEST_REPO_TEMPLATE_PATH: path.resolve('fixtures/e2e-template'),
       WORKSPACE_ROOT: path.join(dir, 'workspaces'),
       REVIEW_WORKSPACE_ROOT: path.join(dir, 'review-workspaces'),
       WORKER_ENABLED: 'true',
       WORKER_POLL_MS: '20',
-      SEED_DEMO: 'true',
       MAX_ATTEMPTS: '1',
       LOG_LEVEL: 'silent',
     });
@@ -570,12 +567,12 @@ describe('Phase 7 file-loaded secret runtime and redaction', () => {
         'UI_PASSWORD_FILE',
         'PI_PROVIDER_API_KEY',
         'PI_PROVIDER_API_KEY_FILE',
-        'DEMO_API_KEY',
+        'TEST_API_KEY',
       ],
       provider: 'opencode-go',
-      sourceEnv: { ...process.env, DEMO_API_KEY: 'phase7-demo-value' },
+      sourceEnv: { ...process.env, TEST_API_KEY: 'phase7-test-value' },
     });
-    expect(built.env.DEMO_API_KEY).toBe('phase7-demo-value');
+    expect(built.env.TEST_API_KEY).toBe('phase7-test-value');
     expect(built.forbiddenKeys).toEqual(
       expect.arrayContaining([
         'MCP_AUTH_TOKEN',
@@ -615,10 +612,10 @@ describe('Phase 7 file-loaded secret runtime and redaction', () => {
           testTimeoutSeconds: 10,
           testEnvKeys: ['MCP_AUTH_TOKEN', 'UI_PASSWORD', 'PI_PROVIDER_API_KEY'],
         }),
-        'prj_demo_notes',
+        'prj_test_app',
       );
     const request = createRequest(runtime.db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       mode: 'tdd',
       input: { request: 'Phase 7 child test env', mode: 'tdd' },
@@ -667,11 +664,12 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
   });
 
   it('allows exact hosts and wildcard suffixes, rejects userinfo, non-allowlisted hosts and disallowed IP ranges', () => {
-    const demoHosts = DEFAULT_TEST_ASSET_ALLOWED_HOSTS;
-    expect(validateTestAssetUrl('http://demo-app:3100', demoHosts).ok).toBe(true);
-    expect(validateTestAssetUrl('https://localhost:8443/ui', demoHosts).ok).toBe(true);
-    expect(validateTestAssetUrl('http://127.0.0.1:3100', demoHosts).ok).toBe(true);
-    expect(validateTestAssetUrl('http://::1:3100', demoHosts).ok).toBe(false);
+    const defaultHosts = DEFAULT_TEST_ASSET_ALLOWED_HOSTS;
+    expect(defaultHosts).toEqual(['localhost', '127.0.0.1']);
+    expect(validateTestAssetUrl('http://test-app:3100', defaultHosts).ok).toBe(false);
+    expect(validateTestAssetUrl('https://localhost:8443/ui', defaultHosts).ok).toBe(true);
+    expect(validateTestAssetUrl('http://127.0.0.1:3100', defaultHosts).ok).toBe(true);
+    expect(validateTestAssetUrl('http://::1:3100', defaultHosts).ok).toBe(false);
 
     const wildcardHosts = parseAllowedHosts('*.example.com,example.org,172.18.0.5,::1');
     expect(isHostAllowlisted('api.example.com', wildcardHosts)).toBe(true);
@@ -692,14 +690,14 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
     expect(validateTestAssetUrl('http://[::1]:3100', wildcardHosts).ok).toBe(true);
 
     for (const userinfoUrl of [
-      'http://user:secret-pass@demo-app:3100',
-      'http://user@demo-app:3100',
-      'http://@demo-app:3100',
+      'http://user:secret-pass@test-app:3100',
+      'http://user@test-app:3100',
+      'http://@test-app:3100',
       'https://token@example.com/',
     ]) {
       const result = validateTestAssetUrl(
         userinfoUrl,
-        parseAllowedHosts('demo-app,example.com'),
+        parseAllowedHosts('test-app,example.com'),
       );
       expect(result.ok, userinfoUrl).toBe(false);
       expect(result.error, userinfoUrl).toMatch(/userinfo|credentials/i);
@@ -731,8 +729,8 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
     expect(addressBlockReason('fd00:ec2::254')).toMatch(/metadata/);
     expect(addressBlockReason('127.0.0.1')).toBeNull();
 
-    expect(validateTestAssetUrl('ftp://demo-app/file', demoHosts).ok).toBe(false);
-    expect(validateTestAssetUrl('not-a-url', demoHosts).ok).toBe(false);
+    expect(validateTestAssetUrl('ftp://test-app/file', defaultHosts).ok).toBe(false);
+    expect(validateTestAssetUrl('not-a-url', defaultHosts).ok).toBe(false);
   });
 
   it('checks resolved hostnames against blocked and loopback address rules', async () => {
@@ -775,7 +773,7 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
     expect(lookupFailure.ok).toBe(true);
   });
 
-  it('validates test assets on API save, canonical startup/read and workspace preparation while keeping demo assets valid', async () => {
+  it('validates test assets on API save, canonical startup/read and workspace preparation while keeping fixture assets valid', async () => {
     expect(() => validateTestAssets(defaultTestAssets())).not.toThrow();
     const fixtureDir = makeTempDir('ainella-phase7-assets-');
     const fixtureAssets = path.join(fixtureDir, 'test_assets.yaml');
@@ -819,7 +817,7 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
           {
             id: 'userinfo-api',
             type: 'api',
-            url: 'http://user:phase7-url-password@demo-app:3100',
+            url: 'http://user:phase7-url-password@test-app:3100',
             credentials: { token: 'phase7-url-token' },
           },
         ],
@@ -868,7 +866,7 @@ describe('Phase 7 Test Asset URL allowlist and SSRF protection', () => {
 
     // Server always blocks metadata/link-local hosts even if someone allowlists the literal IP.
     const metadataRuntime = await createTestRuntime({
-      testAssetAllowedHosts: ['demo-app', '169.254.169.254'],
+      testAssetAllowedHosts: ['test-app', '169.254.169.254'],
     });
     const metadataBase = await startServer(metadataRuntime.runtime);
     const metadataPut = await jsonFetch(metadataBase, '/api/test-assets', {
@@ -928,17 +926,16 @@ describe('Phase 7 container hardening configuration', () => {
     const dockerignore = fs.readFileSync(path.resolve('.dockerignore'), 'utf8');
     const compose = parseYaml(composeRaw) as any;
     const manager = compose.services.manager;
-    const demo = compose.services['demo-app'];
 
     const runtimeStage = dockerfile.slice(dockerfile.indexOf('AS runtime'));
     expect(runtimeStage).toContain('USER node');
-    expect(runtimeStage).not.toMatch(/^COPY\s+.*fixtures\/demo-app/m);
+    expect(runtimeStage).not.toMatch(/^COPY\s+.*fixtures\/test-app/m);
     expect(runtimeStage).not.toContain('COPY src');
     expect(runtimeStage).not.toContain('COPY --from=build /app/src');
-    expect(dockerfile).not.toContain('MCP_AUTH_TOKEN=demo-token');
+    expect(dockerfile).not.toContain('MCP_AUTH_TOKEN=fixture-token');
     expect(dockerfile).not.toMatch(/UI_PASSWORD=|\bPI_PROVIDER_API_KEY=/);
     expect(dockerignore).toContain('.env');
-    expect(dockerignore).toContain('fixtures/demo-app');
+    expect(dockerignore).toContain('fixtures/e2e-template/node_modules');
 
     expect(manager.read_only).toBe(true);
     expect(manager.cap_drop).toEqual(['ALL']);
@@ -956,9 +953,8 @@ describe('Phase 7 container hardening configuration', () => {
     expect(manager.environment.UI_PASSWORD).toBeTruthy();
     expect(manager.environment.MCP_AUTH_TOKEN).toBeTruthy();
     expect(manager.environment.ALLOW_INSECURE_MCP).toContain('false');
-    expect(manager.environment.TEST_ASSET_ALLOWED_HOSTS).toContain('demo-app');
-    expect(demo.expose).toEqual(['3100']);
-    expect(demo.ports).toBeUndefined();
+    expect(manager.environment.TEST_ASSET_ALLOWED_HOSTS).toBe('${TEST_ASSET_ALLOWED_HOSTS:-}');
+    expect(Object.keys(compose.services)).toEqual(['manager']);
     expect(composeRaw).not.toContain('/var/run/docker.sock');
     expect(composeRaw).not.toContain('docker.sock');
     expect(composeRaw).not.toContain(':./src');

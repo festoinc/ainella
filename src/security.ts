@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
-/** Canonical demo/local allowlist. Production must configure TEST_ASSET_ALLOWED_HOSTS explicitly. */
-export const DEFAULT_TEST_ASSET_ALLOWED_HOSTS = ['demo-app', 'localhost', '127.0.0.1'];
+/** Canonical local allowlist. Production must configure TEST_ASSET_ALLOWED_HOSTS explicitly. */
+export const DEFAULT_TEST_ASSET_ALLOWED_HOSTS = ['localhost', '127.0.0.1'];
 
 /**
  * Constant-time string comparison using SHA-256 digests and timingSafeEqual.
@@ -32,7 +32,7 @@ function isValidHostname(host: string): boolean {
 
 /**
  * Canonical allowlist entry form:
- * - exact hostname or IP literal (e.g. demo-app, localhost, 127.0.0.1)
+ * - exact hostname or IP literal (e.g. app.example.com, localhost, 127.0.0.1)
  * - wildcard subdomain suffix `*.example.com` (also accepts legacy `.example.com`,
  *   normalized to `*.example.com`). A wildcard matches subdomains only, not the apex.
  */

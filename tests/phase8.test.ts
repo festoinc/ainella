@@ -230,7 +230,7 @@ describe('Phase 8 config validation and structured errors', () => {
           {
             id: 'bad-secret-asset',
             type: 'api',
-            url: 'http://user:phase8-url-secret@demo-app:3100',
+            url: 'http://user:phase8-url-secret@test-app:3100',
             credentials: { token: 'phase8-asset-token-secret' },
           },
         ],
@@ -360,8 +360,8 @@ describe('Phase 8 idempotency', () => {
       },
       {
         tool: 'create_test',
-        args: { scenario_ids: ['scn_seed_1'], instructions: 'Idempotent create test' },
-        different: { scenario_ids: ['scn_seed_1'], instructions: 'Idempotent create test v2' },
+        args: { scenario_ids: ['scn_fixture_1'], instructions: 'Idempotent create test' },
+        different: { scenario_ids: ['scn_fixture_1'], instructions: 'Idempotent create test v2' },
       },
       {
         tool: 'fix_tests',
@@ -438,7 +438,7 @@ describe('Phase 8 idempotency', () => {
     const firstProjectRequest = createRequestIdempotent(
       runtime.db,
       {
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: 'plan_scenario',
         mode: 'tdd',
         input: { request: 'shared key request' },
@@ -472,7 +472,7 @@ describe('Phase 8 idempotency', () => {
     expect(index).toBeTruthy();
     expect(index?.unique).toBe(1);
     expect(index?.partial).toBe(1);
-    const seedRequest = getRequest(runtime.db, 'req_seed_plan_tdd')!;
+    const seedRequest = getRequest(runtime.db, 'req_fixture_plan')!;
     expect(seedRequest.idempotencyKey).toBeNull();
 
     // Migrate a pre-Phase-8 database shape safely: opening adds nullable columns/index.
@@ -509,7 +509,7 @@ describe('Phase 8 cursor pagination', () => {
     for (let i = 0; i < 55; i += 1) {
       createRequest(db, {
         id: `req_page_${String(i).padStart(2, '0')}`,
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: i % 2 === 0 ? 'plan_scenario' : 'create_test',
         mode: i % 2 === 0 ? 'tdd' : null,
         status: 'queued',
@@ -623,7 +623,7 @@ describe('Phase 8 cursor pagination', () => {
     for (let i = 0; i < 20; i += 1) {
       insertScenario(
         db,
-        'prj_demo_notes',
+        'prj_test_app',
         {
           title: `Phase 8 pagination scenario ${i}`,
           description: 'Pagination test scenario',
@@ -639,7 +639,7 @@ describe('Phase 8 cursor pagination', () => {
     }
     db.prepare('UPDATE scenarios SET created_at = ? WHERE project_id = ?').run(
       '2025-01-01T00:00:00.000Z',
-      'prj_demo_notes',
+      'prj_test_app',
     );
     const httpScenariosFull = (await (
       await fetch(`${base}/api/scenarios?limit=100`, { headers: authHeaders() })
@@ -692,7 +692,7 @@ describe('Phase 8 cursor pagination', () => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         `run_page_${String(i).padStart(2, '0')}`,
-        'prj_demo_notes',
+        'prj_test_app',
         null,
         'echo page',
         'passed',
@@ -709,7 +709,7 @@ describe('Phase 8 cursor pagination', () => {
       ).run(
         `art_page_${String(i).padStart(2, '0')}`,
         null,
-        'prj_demo_notes',
+        'prj_test_app',
         'note',
         `Artifact ${i}`,
         `/tmp/art-${i}.txt`,
@@ -852,7 +852,7 @@ describe('Phase 8 rate limits', () => {
         {
           id: 'write-limit-api',
           type: 'api',
-          url: 'http://demo-app:3100',
+          url: 'http://test-app:3100',
           credentials: { token: 'phase8-write-secret' },
         },
       ],
@@ -950,7 +950,7 @@ describe('Phase 8 observability, health and status', () => {
     const base = await startServer(runtime);
 
     const queued = createRequest(runtime.db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       mode: 'tdd',
       input: { request: 'status queued request' },
@@ -1074,8 +1074,8 @@ describe('Phase 8 observability, health and status', () => {
       config.uiPassword,
       config.mcpAuthToken,
       config.piProviderApiKey,
-      'demo-password',
-      'demo-token',
+      'fixture-password',
+      'fixture-token',
       uniqueInput,
       'UNIQUE_DOC_CONTENT_NOT_FOR_LOGS_456',
     ]) {
@@ -1148,7 +1148,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
     const orphan = createRequestIdempotent(
       db,
       {
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: 'plan_scenario',
         mode: 'tdd',
         status: 'running',
@@ -1173,7 +1173,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
     persistArtifacts(
       db,
       orphan.id,
-      'prj_demo_notes',
+      'prj_test_app',
       [{ kind: 'note', title: 'Evidence', path: 'evidence.txt', content: 'preserve me' }],
       runtime.config.artifactsDir,
     );
@@ -1186,12 +1186,12 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
     const exhausted = createRequestIdempotent(
       db,
       {
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: 'create_test',
         status: 'reviewing',
         attempt: 3,
         maxAttempts: 3,
-        input: { scenario_ids: ['scn_seed_1'] },
+        input: { scenario_ids: ['scn_fixture_1'] },
         result: { summary: 'exhausted preserved result' },
         review: { verdict: 'approved', summary: 'exhausted preserved review' },
         branch: 'ai/req_exhausted',
@@ -1206,13 +1206,13 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
       {
         key: 'exhausted-key',
         tool: 'create_test',
-        hash: fingerprintRequestArguments({ scenario_ids: ['scn_seed_1'] }),
+        hash: fingerprintRequestArguments({ scenario_ids: ['scn_fixture_1'] }),
       },
     ).request;
     persistArtifacts(
       db,
       exhausted.id,
-      'prj_demo_notes',
+      'prj_test_app',
       [{ kind: 'note', title: 'Exhausted evidence', path: 'exhausted.txt', content: 'keep' }],
       runtime.config.artifactsDir,
     );
@@ -1223,7 +1223,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
     });
 
     const queued = createRequest(db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'fix_tests',
       status: 'queued',
       attempt: 1,
@@ -1231,7 +1231,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
       input: {},
     });
     const cancelled = createRequest(db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'fix_tests',
       status: 'cancelled',
       attempt: 1,
@@ -1390,7 +1390,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
   it('does not run startup recovery when worker is disabled', async () => {
     const { runtime } = await createTestRuntime({ workerEnabled: false });
     const request = createRequest(runtime.db, {
-      projectId: 'prj_demo_notes',
+      projectId: 'prj_test_app',
       kind: 'plan_scenario',
       mode: 'tdd',
       status: 'running',
@@ -1435,7 +1435,7 @@ describe('Phase 8 crash recovery and graceful shutdown', () => {
     persistArtifacts(
       runtime.db,
       submitted.request_id,
-      'prj_demo_notes',
+      'prj_test_app',
       [{ kind: 'note', title: 'Shutdown evidence', path: 'shutdown.txt', content: 'keep me' }],
       config.artifactsDir,
     );

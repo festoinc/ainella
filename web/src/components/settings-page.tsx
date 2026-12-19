@@ -32,7 +32,7 @@ import { useLiveConnection, useLiveData } from '@/lib/use-live-data'
 const SOURCE_LABEL: Record<AllowedHostsSource, string> = {
   settings: 'Persisted settings',
   env: 'Seeded from TEST_ASSET_ALLOWED_HOSTS',
-  default: 'Demo default',
+  default: 'Default',
 }
 
 export function SettingsPage() {
@@ -178,11 +178,11 @@ export function SettingsPage() {
             <div className="space-y-1">
               <p>
                 Wildcard semantics:{' '}
-                <span className="font-mono text-foreground">*.therevpal.com</span> matches
+                <span className="font-mono text-foreground">*.example.com</span> matches
                 subdomains such as{' '}
-                <span className="font-mono text-foreground">demo-stable.therevpal.com</span>,
+                <span className="font-mono text-foreground">api.example.com</span>,
                 but <strong>not</strong> the apex{' '}
-                <span className="font-mono text-foreground">therevpal.com</span>. Add the apex as a
+                <span className="font-mono text-foreground">example.com</span>. Add the apex as a
                 separate exact entry if needed.
               </p>
               <p>
@@ -209,7 +209,7 @@ export function SettingsPage() {
                 setActionError(null)
                 setSuccessMessage(null)
               }}
-              placeholder="demo-app, 127.0.0.1 or *.therevpal.com"
+              placeholder="app.example.com, 127.0.0.1 or *.example.com"
               aria-label="New allowed host"
               disabled={saving || loading}
             />

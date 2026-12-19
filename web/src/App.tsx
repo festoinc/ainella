@@ -121,9 +121,6 @@ function AppShell() {
             <span className="truncate text-sm font-medium">
               {overview?.project.name ?? 'Loading…'}
             </span>
-            <Badge variant="secondary" className="text-[10px]">
-              Demo
-            </Badge>
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {overview ? `${overview.config.deliveryMode} delivery` : 'Connecting…'}

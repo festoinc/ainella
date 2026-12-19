@@ -1,12 +1,12 @@
 # Production Deployment Guide
 
-This guide covers single-host Docker Compose production deployment of the hardened manager image from GHCR. For local demo use, keep using `docker-compose.yml` (demo-app + demo defaults, explicit `ALLOW_DEMO_MODE=true`).
+This guide covers single-host Docker Compose production deployment of the hardened manager image from GHCR. For a local single-host stack you can also build `docker-compose.yml`, which runs the same hardened manager service and requires real secrets.
 
 ## 1. Prerequisites
 
 - Docker Engine 24+ with Compose v2 on Linux.
 - A host with persistent storage for `/data` and an off-host encrypted backup destination.
-- Pi provider API key, dashboard password, MCP bearer token (real values, never demo defaults).
+- Pi provider API key, dashboard password, MCP bearer token (real non-empty values).
 - DNS/hostname and TLS certificate (Caddy, Nginx, Traefik, etc.).
 - Optional: SSH deploy key + `known_hosts` for `DELIVERY_MODE=remote`.
 
@@ -61,23 +61,22 @@ curl -fsS http://127.0.0.1:8787/healthz
 
 Notes:
 
-- `docker-compose.prod.yml` contains only the manager service: no `build`, no `demo-app`, no demo seeds/credentials. It defaults `NODE_ENV=production`, `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false`, `ALLOW_INSECURE_MCP=false`, `UI_PASSWORD=`/`MCP_AUTH_TOKEN=`/`PI_PROVIDER_API_KEY=` empty and `TEST_ASSET_ALLOWED_HOSTS=` empty so a **fresh** database fails startup until real configuration is supplied. Once the database has a persisted `settings.allowed_hosts` row (seeded on first start or edited in Settings → Allowed Test Asset Hosts), the persisted setting is authoritative and `TEST_ASSET_ALLOWED_HOSTS` may remain empty across restarts.
-- The production startup guard refuses to start when `NODE_ENV=production` and demo defaults (`UI_PASSWORD=demo-password`, `MCP_AUTH_TOKEN=demo-token`, `SEED_DEMO=true`, `ALLOW_INSECURE_MCP=true`) are present unless `ALLOW_DEMO_MODE=true` is explicitly set. Never set `ALLOW_DEMO_MODE=true` in production.
+- `docker-compose.prod.yml` contains only the manager service: no `build` and no default credentials. It defaults `NODE_ENV=production`, `PROJECT_NAME=My Project`, `ALLOW_INSECURE_MCP=false`, `UI_PASSWORD=`/`MCP_AUTH_TOKEN=`/`PI_PROVIDER_API_KEY=` empty and `TEST_ASSET_ALLOWED_HOSTS=` empty so a **fresh** database fails startup until real configuration is supplied. Once the database has a persisted `settings.allowed_hosts` row (seeded on first start or edited in Settings → Allowed Test Asset Hosts), the persisted setting is authoritative and `TEST_ASSET_ALLOWED_HOSTS` may remain empty across restarts.
+- The production startup guard refuses to start when `NODE_ENV=production` and insecure configuration (`ALLOW_INSECURE_MCP=true` or empty `UI_PASSWORD`/`MCP_AUTH_TOKEN`) is present. On a fresh database the manager also bootstraps one clean project named by `PROJECT_NAME` (default `My Project`) with an empty description and no scenarios, requests, test runs or artifacts; canonical `test_assets.yaml` starts empty (`version: 1`, `assets: []`). Existing databases keep their data.
 - Hardening matches Phase 7: `user: node`, `read_only: true`, `cap_drop: ALL`, `security_opt: no-new-privileges:true`, pids/memory/CPU/shm limits, tmpfs `/tmp` + `/home/node` (mode 1777 so non-root `node` can write Pi/cache state), persistent `manager-data:/data`, no Docker socket, and only the manager port published (default `127.0.0.1:8787`; set `MANAGER_BIND_ADDRESS=0.0.0.0` only if your proxy runs on another host and network policy restricts access).
 - Allowed hosts bootstrap: `TEST_ASSET_ALLOWED_HOSTS` only seeds the persisted `settings.allowed_hosts` setting when absent. Changes after initialization are made in the Settings tab and survive restarts; editing/compositing env later does not overwrite them. Malformed persisted settings fail startup clearly. The Settings add API rejects always-blocked metadata/link-local/unspecified/multicast IP literals and duplicate entries; deletion is blocked while a canonical `test_assets.yaml` asset still uses the host. Writes are protected by `RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE` (default 30) in addition to the API bucket.
 - Secret files must be readable by uid 1000 (`node`): e.g. `root:node` mode `0640` or owner `1000` mode `0400/0600`. Example mounts are in `docker-compose.prod.yml` comments; set `UI_PASSWORD_FILE=/run/secrets/ui_password`, `MCP_AUTH_TOKEN_FILE=/run/secrets/mcp_auth_token`, `PI_PROVIDER_API_KEY_FILE=/run/secrets/provider_api_key`.
 - Volume permissions: the named `manager-data` volume is chowned to `node` (uid 1000) in the image build; if you bind-mount a host directory instead, ensure it is writable by uid 1000 (`chown -R 1000:1000 /path/to/data`). Do not mount application source or the Docker socket.
 
-### Demo vs production differences
+### Local vs production Compose
 
-| Setting | Demo (`docker-compose.yml`) | Production (`docker-compose.prod.yml`) |
+| Setting | Local Compose (`docker-compose.yml`) | Production (`docker-compose.prod.yml`) |
 | --- | --- | --- |
-| Services | `manager` + internal `demo-app` | `manager` only |
+| Services | `manager` only | `manager` only |
 | Image | local `build: .` | `ghcr.io/festoinc/ainella:latest` (or pinned) |
-| Demo opt-in | `ALLOW_DEMO_MODE=true`, `SEED_DEMO=true` | `ALLOW_DEMO_MODE=false`, `SEED_DEMO=false` |
-| Credentials | demo defaults (`demo-password`, `demo-token`) | required real env/`_FILE` values |
-| Allowlist | demo bootstrap hosts | explicit bootstrap `TEST_ASSET_ALLOWED_HOSTS` (fresh DB) then Settings UI persisted hosts |
-| Persistent data | local/temporary named volume | production `manager-data:/data` (backed up) |
+| Credentials | required real env/`_FILE` values (empty template defaults) | required real env/`_FILE` values (empty template defaults) |
+| Allowlist | explicit bootstrap `TEST_ASSET_ALLOWED_HOSTS` (fresh DB) then Settings UI persisted hosts | explicit bootstrap `TEST_ASSET_ALLOWED_HOSTS` (fresh DB) then Settings UI persisted hosts |
+| Persistent data | local `manager-data:/data` volume | production `manager-data:/data` (backed up) |
 
 ## 4. TLS reverse proxy and SSE
 
@@ -215,7 +214,7 @@ The manager tracks schema version in SQLite `PRAGMA user_version` (current versi
 - Opening an existing populated DB with `user_version < current` creates a consistent pre-migration snapshot at `<BACKUP_DIR>/pre-migration-v<from>-to-v<to>-<timestamp>.sqlite` (default `BACKUP_DIR` is `<dirname(DB_PATH)>/backups`, i.e. `/data/backups`) before any schema changes.
 - Snapshot failure aborts startup clearly before schema changes. Snapshot retention is bounded by `MIGRATION_BACKUP_RETENTION` (default 5, oldest pruned).
 - Pending steps run inside a transaction; on failure changes are rolled back and startup fails with a clear error naming the snapshot path. Refuses to open a DB from a newer unsupported schema version.
-- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets). On first startup after upgrading past v7, `settings.allowed_hosts` is seeded from `TEST_ASSET_ALLOWED_HOSTS` (or non-production demo default) if absent; existing persisted settings are not overwritten.
+- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets). On first startup after upgrading past v7, `settings.allowed_hosts` is seeded from `TEST_ASSET_ALLOWED_HOSTS` (or the non-production `localhost,127.0.0.1` fallback) if absent; existing persisted settings are not overwritten.
 
 Rollback policy is **restore the pre-migration snapshot** (or a full backup): stop the manager, copy the `pre-migration-*.sqlite` snapshot over `/data/manager.sqlite` (remove `-wal`/`-shm`), start the previous image version. The restore CLI can also restore a full backup directory. Take an on-demand backup before upgrades, especially before a version tag deployment.
 

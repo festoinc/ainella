@@ -78,7 +78,7 @@ function listFilesWithContent(root: string): Array<{ file: string; content: stri
 
 function submitPlan(runtime: any, maxAttempts = 2): string {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: 'plan_scenario',
     mode: 'tdd',
     input: { request: 'Plan note behavior', mode: 'tdd' },
@@ -91,9 +91,9 @@ function submitPlan(runtime: any, maxAttempts = 2): string {
 
 function submitCreateTest(runtime: any, maxAttempts = 2, dir?: string): string {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: 'create_test',
-    input: { scenario_ids: ['scn_seed_5'], instructions: 'Add a focused test' },
+    input: { scenario_ids: ['scn_fixture_5'], instructions: 'Add a focused test' },
     maxAttempts,
   });
   addEvent(runtime.db, request.id, 'request_created', 'Created by test');
@@ -151,7 +151,7 @@ describe('Phase 3 real Pi architect review loop', () => {
       expect(planDone.status).toBe('approved');
 
       const create = await call('create_test', {
-        scenario_ids: ['scn_seed_5'],
+        scenario_ids: ['scn_fixture_5'],
         instructions: 'Add a focused Playwright test',
       });
       const createDone = await call('wait_for_request', {
@@ -161,7 +161,7 @@ describe('Phase 3 real Pi architect review loop', () => {
       expect(createDone.status).toBe('approved');
 
       const fix = await call('fix_tests', {
-        scenario_ids: ['scn_seed_4'],
+        scenario_ids: ['scn_fixture_4'],
         failure_output: 'expected 404 got 200',
       });
       const fixDone = await call('wait_for_request', {
@@ -215,7 +215,7 @@ describe('Phase 3 real Pi architect review loop', () => {
         expect(architectCapture.files).toContain('node_modules');
         expect(architectCapture.files).toContain('tests');
         expect(architectCapture.files).not.toContain('src');
-        expect(architectCapture.files.some((f: string) => f.includes('demo-app'))).toBe(false);
+        expect(architectCapture.files.some((f: string) => f.includes('test-app'))).toBe(false);
         expect(architectCapture.files.some((f: string) => f.endsWith('src/app.js'))).toBe(false);
 
         const expectedReviewCwd = path.join(
@@ -234,9 +234,9 @@ describe('Phase 3 real Pi architect review loop', () => {
         expect(architectCapture.prompt).toContain('test_assets.yaml');
         expect(architectCapture.prompt).toContain('PREVIOUS REVIEW HISTORY');
         expect(architectCapture.prompt).not.toContain('sk-phase3-provider-secret');
-        expect(architectCapture.prompt).not.toContain('demo-password');
-        expect(architectCapture.prompt).not.toContain('demo-token');
-        expect(architectCapture.prompt).not.toContain('demo@example.com');
+        expect(architectCapture.prompt).not.toContain('fixture-password');
+        expect(architectCapture.prompt).not.toContain('fixture-token');
+        expect(architectCapture.prompt).not.toContain('fixture@example.com');
 
         const workerWorkspace = path.join(config.workspaceRoot, requestId);
         const workerHead = git(workerWorkspace, ['rev-parse', 'HEAD']);
@@ -363,11 +363,11 @@ describe('Phase 3 real Pi architect review loop', () => {
         request.commitSha,
       );
 
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === requestId,
       );
       expect(runs).toHaveLength(1);
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(
         scenario.links.filter((link) => link.testFile === `tests/generated-${requestId}.spec.ts`),
       ).toHaveLength(1);
@@ -445,11 +445,11 @@ describe('Phase 3 real Pi architect review loop', () => {
       expect(captureFile(envDir, 'worker', requestId)).toBeTruthy();
       expect(captureFile(envDir, 'worker', `${requestId}-attempt-2`)).toBeTruthy();
       expect(
-        getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+        getTestRuns(runtime.db, 'prj_test_app', 50).filter(
           (run) => run.requestId === requestId,
         ),
       ).toHaveLength(0);
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(
         scenario.links.some((link) => link.testFile === `tests/generated-${requestId}.spec.ts`),
       ).toBe(false);
@@ -522,7 +522,7 @@ describe('Phase 3 real Pi architect review loop', () => {
       expect(reviews[0].summary).toBe('Out of scope change');
       expect(fs.readdirSync(envDir).filter((name) => name.startsWith('worker-'))).toHaveLength(1);
       expect(
-        getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+        getTestRuns(runtime.db, 'prj_test_app', 50).filter(
           (run) => run.requestId === requestId,
         ),
       ).toHaveLength(0);
@@ -795,7 +795,7 @@ describe('Phase 3 real Pi architect review loop', () => {
       const { call } = await connectMcp(base);
       runtime.startWorker();
       const submitted = await call('create_test', {
-        scenario_ids: ['scn_seed_5'],
+        scenario_ids: ['scn_fixture_5'],
         instructions: 'Cancel during architect review',
       });
       await waitFor(
@@ -858,7 +858,7 @@ describe('Phase 3 real Pi architect review loop', () => {
             id: 'secure-ui',
             label: 'Secure UI',
             type: 'ui',
-            url: 'http://demo-app:3100',
+            url: 'http://test-app:3100',
             credentials: {
               username: 'arch-user-secret@example.com',
               password: 'arch-secret-pass-98765',
@@ -867,12 +867,12 @@ describe('Phase 3 real Pi architect review loop', () => {
           {
             id: 'secure-api',
             type: 'api',
-            url: 'http://demo-app:3100/api',
+            url: 'http://test-app:3100/api',
             credentials: { token: 'arch-secret-token-98765' },
           },
         ],
       };
-      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets);
+      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets, config.testAssetAllowedHosts);
       const envDir = path.join(dir, 'env-captures');
       process.env.FAKE_PI_ENV_DIR = envDir;
       process.env.FAKE_PI_ARCHITECT_MODE = 'stderr-secret';
@@ -950,12 +950,12 @@ describe('Phase 3 real Pi architect review loop', () => {
           {
             id: 'secure-api',
             type: 'api',
-            url: 'http://demo-app:3100/api',
+            url: 'http://test-app:3100/api',
             credentials: { token: 'review-secret-token-abcdef' },
           },
         ],
       };
-      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets);
+      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets, config.testAssetAllowedHosts);
       const envDir = path.join(dir, 'env-captures');
       process.env.FAKE_PI_ENV_DIR = envDir;
       process.env.FAKE_PI_ARCHITECT_MODE = 'secret-review';

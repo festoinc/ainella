@@ -14,9 +14,8 @@ export interface Config {
   uiPassword: string;
   mcpAuthToken: string;
   allowInsecureMcp: boolean;
-  allowDemoMode: boolean;
   nodeEnv: string;
-  /** Bootstrap allowlist from TEST_ASSET_ALLOWED_HOSTS (or non-production demo default). */
+  /** Bootstrap allowlist from TEST_ASSET_ALLOWED_HOSTS (or non-production localhost default). */
   testAssetAllowedHosts: string[];
   /** Where testAssetAllowedHosts came from before settings initialization. */
   testAssetAllowedHostsSource?: 'env' | 'default' | 'unset';
@@ -50,7 +49,7 @@ export interface Config {
   workerEnabled: boolean;
   workerPollMs: number;
   maxAttempts: number;
-  seedDemo: boolean;
+  projectName: string;
   deliveryMode: 'local' | 'remote';
   testRepoRemoteUrl: string;
   testRepoBaseBranch: string;
@@ -187,31 +186,26 @@ export function resolveSecretEnv(
 }
 
 /**
- * Production startup guard: refuse to run with demo defaults unless the operator
- * explicitly opts in with ALLOW_DEMO_MODE=true. Error messages name offending
- * variables/settings only and never include resolved secret values.
+ * Production startup guard: refuse to run with insecure settings. Error messages
+ * name offending variables/settings only and never include resolved secret values.
  */
 export function validateProductionGuard(config: Config): void {
   const nodeEnv = (config.nodeEnv || '').trim().toLowerCase();
-  if (nodeEnv !== 'production' || config.allowDemoMode) return;
+  if (nodeEnv !== 'production') return;
   const offenders: string[] = [];
-  if (config.uiPassword === 'demo-password') {
-    offenders.push('UI_PASSWORD (or UI_PASSWORD_FILE) resolves to the demo default');
-  }
-  if (config.mcpAuthToken === 'demo-token') {
-    offenders.push('MCP_AUTH_TOKEN (or MCP_AUTH_TOKEN_FILE) resolves to the demo default');
-  }
-  if (config.seedDemo) {
-    offenders.push('SEED_DEMO=true');
-  }
   if (config.allowInsecureMcp) {
     offenders.push('ALLOW_INSECURE_MCP=true');
   }
+  if (!config.uiPassword) {
+    offenders.push('UI_PASSWORD is empty');
+  }
+  if (!config.mcpAuthToken && !config.allowInsecureMcp) {
+    offenders.push('MCP_AUTH_TOKEN is empty');
+  }
   if (offenders.length > 0) {
     throw new Error(
-      `Refusing to start in production with insecure demo settings: ${offenders.join('; ')}. ` +
-        'Replace demo credentials, set SEED_DEMO=false and ALLOW_INSECURE_MCP=false, ' +
-        'or explicitly set ALLOW_DEMO_MODE=true only for demo-only deployments.',
+      `Refusing to start in production with insecure settings: ${offenders.join('; ')}. ` +
+        'Configure real non-empty secrets and keep ALLOW_INSECURE_MCP=false.',
     );
   }
 }
@@ -279,7 +273,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   });
 
   const nodeEnv = (env.NODE_ENV || '').trim().toLowerCase();
-  const allowDemoMode = boolEnv(env.ALLOW_DEMO_MODE, false);
   const rawAllowedHosts = (env.TEST_ASSET_ALLOWED_HOSTS ?? '').trim();
   let testAssetAllowedHosts: string[];
   let testAssetAllowedHostsSource: 'env' | 'default' | 'unset';
@@ -312,7 +305,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const reviewWorkspaceRoot =
     env.REVIEW_WORKSPACE_ROOT || path.join(root, 'data', 'review-workspaces');
   const testRepoTemplatePath =
-    env.TEST_REPO_TEMPLATE_PATH || path.join(root, 'fixtures', 'demo-e2e');
+    env.TEST_REPO_TEMPLATE_PATH || path.join(root, 'fixtures', 'e2e-template');
   const logLevel = parseLogLevel(env.LOG_LEVEL);
   const logFormat = parseLogFormat(env.LOG_FORMAT);
   const trustProxy = parseTrustProxy(env.TRUST_PROXY);
@@ -343,7 +336,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     uiPassword,
     mcpAuthToken,
     allowInsecureMcp,
-    allowDemoMode,
     nodeEnv,
     testAssetAllowedHosts,
     testAssetAllowedHostsSource,
@@ -372,7 +364,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     workerEnabled: boolEnv(env.WORKER_ENABLED, true),
     workerPollMs: numberEnv(env.WORKER_POLL_MS, 300),
     maxAttempts: Math.max(1, numberEnv(env.MAX_ATTEMPTS, 3)),
-    seedDemo: boolEnv(env.SEED_DEMO, true),
+    projectName: (env.PROJECT_NAME || 'My Project').trim() || 'My Project',
     deliveryMode,
     testRepoRemoteUrl: (env.TEST_REPO_REMOTE_URL || '').trim(),
     testRepoBaseBranch: (env.TEST_REPO_BASE_BRANCH || 'main').trim() || 'main',

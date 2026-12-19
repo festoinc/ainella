@@ -74,20 +74,25 @@ jobs:
         if: github.event_name == 'pull_request'
         run: docker build -t ainella:pr .
 
-      - name: Smoke test PR image (hardened, demo opt-in, alternate port)
+      - name: Smoke test PR image (hardened, clean bootstrap, alternate port)
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
+          ui_password="$(openssl rand -hex 16)"
+          mcp_token="$(openssl rand -hex 16)"
+          provider_key="$(openssl rand -hex 16)"
           cid=$(docker run -d --name ainella-pr-smoke \
             --read-only --cap-drop ALL --security-opt no-new-privileges:true \
             --pids-limit 1024 --memory 2g --cpus 2 --shm-size 1gb \
             --tmpfs /tmp:mode=1777 --tmpfs /home/node:mode=1777 \
             -p 127.0.0.1:18787:8787 \
-            -e ALLOW_DEMO_MODE=true \
-            -e UI_USERNAME=admin -e UI_PASSWORD=demo-password \
-            -e MCP_AUTH_TOKEN=demo-token \
-            -e TEST_ASSET_ALLOWED_HOSTS=demo-app,localhost,127.0.0.1 \
-            -e SEED_DEMO=true -e WORKER_ENABLED=false \
+            -e NODE_ENV=production \
+            -e PROJECT_NAME="PR Smoke Project" \
+            -e UI_USERNAME=admin -e UI_PASSWORD="$ui_password" \
+            -e MCP_AUTH_TOKEN="$mcp_token" \
+            -e PI_PROVIDER_API_KEY="$provider_key" \
+            -e TEST_ASSET_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e WORKER_ENABLED=false \
             ainella:pr)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 30); do

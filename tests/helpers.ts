@@ -7,12 +7,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Config } from '../src/config.js';
 import { DEFAULT_TEST_ASSET_ALLOWED_HOSTS } from '../src/security.js';
 import { createRuntime, type Runtime } from '../src/runtime.js';
+import { installTestFixture } from './fixture.js';
 
 export const FAKE_PI_PATH = path.resolve('tests/fake-pi.mjs');
-export const TEMPLATE_PATH = path.resolve('fixtures/demo-e2e');
+export const TEMPLATE_PATH = path.resolve('fixtures/e2e-template');
 
 // Keep tests self-contained in clean checkouts/CI where fixture dependencies are
-// not installed (fixtures/demo-e2e/node_modules is gitignored). The manager links
+// not installed (fixtures/e2e-template/node_modules is gitignored). The manager links
 // this directory into workspaces; an empty placeholder is enough for unit tests.
 fs.mkdirSync(path.join(TEMPLATE_PATH, 'node_modules'), { recursive: true });
 export const TEST_UI_USERNAME = 'admin';
@@ -63,9 +64,8 @@ export function makeConfig(overrides: Partial<Config> = {}): { config: Config; d
     uiPassword: TEST_UI_PASSWORD,
     mcpAuthToken: 'test-token',
     allowInsecureMcp: false,
-    allowDemoMode: false,
     nodeEnv: 'test',
-    testAssetAllowedHosts: [...DEFAULT_TEST_ASSET_ALLOWED_HOSTS],
+    testAssetAllowedHosts: ['test-app', ...DEFAULT_TEST_ASSET_ALLOWED_HOSTS],
     testAssetAllowedHostsSource: 'env',
     dbPath: path.join(dir, 'manager.sqlite'),
     artifactsDir: path.join(dir, 'artifacts'),
@@ -91,7 +91,7 @@ export function makeConfig(overrides: Partial<Config> = {}): { config: Config; d
     workerEnabled: false,
     workerPollMs: 20,
     maxAttempts: 3,
-    seedDemo: true,
+    projectName: 'My Project',
     deliveryMode: 'local',
     testRepoRemoteUrl: '',
     testRepoBaseBranch: 'main',
@@ -129,9 +129,13 @@ export function resetFakePiEnv(): void {
 
 export async function createTestRuntime(
   overrides: Partial<Config> = {},
+  options: { fixture?: boolean } = {},
 ): Promise<{ runtime: Runtime; dir: string; config: Config }> {
   const { config, dir } = makeConfig(overrides);
   const runtime = createRuntime(config);
+  if (options.fixture !== false) {
+    installTestFixture(runtime.db, config);
+  }
   cleanups.push(async () => {
     await runtime.stop();
     fs.rmSync(dir, { recursive: true, force: true });

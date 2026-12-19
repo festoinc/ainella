@@ -48,7 +48,7 @@ function listFilesRecursive(root: string, skip: Set<string> = new Set(['node_mod
 
 function queuePlan(runtime: any, maxAttempts = 2): string {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: 'plan_scenario',
     mode: 'tdd',
     input: { request: 'Plan note behavior', mode: 'tdd' },
@@ -127,7 +127,7 @@ describe('Phase 2 real Pi worker execution', () => {
       expect(git(planWorkspace, ['ls-files', 'test_assets.yaml'])).toBe('');
       expect(git(config.testRepoPath, ['remote', '-v'])).toBe('');
 
-      const planRuns = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const planRuns = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === plan.request_id,
       );
       expect(planRuns).toHaveLength(1);
@@ -155,12 +155,12 @@ describe('Phase 2 real Pi worker execution', () => {
             id: 'updated-api',
             label: 'Updated API',
             type: 'api',
-            url: 'http://demo-app:3100/api',
+            url: 'http://test-app:3100/api',
             credentials: { token: 'updated-secret-token' },
           },
         ],
       };
-      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets);
+      writeTestAssetsFileAtomic(config.testAssetsPath, updatedAssets, config.testAssetAllowedHosts);
 
       const create = await call('create_test', {
         scenario_ids: [targetId],
@@ -196,7 +196,7 @@ describe('Phase 2 real Pi worker execution', () => {
       const createEvents = getEvents(runtime.db, create.request_id).map((event) => event.type);
       expect(createEvents).toContain('local_commit_created');
 
-      const covered = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', targetId)!;
+      const covered = getScenarioWithCoverage(runtime.db, 'prj_test_app', targetId)!;
       expect(covered.links).toHaveLength(1);
       expect(covered.links[0].testFile).toBe(`tests/generated-${create.request_id}.spec.ts`);
       // Raw execution only in Phase 2: no per-test parsing, so linked coverage stays unknown.
@@ -204,7 +204,7 @@ describe('Phase 2 real Pi worker execution', () => {
       expect(covered.coverage).toBe('unknown');
 
       const fix = await call('fix_tests', {
-        scenario_ids: ['scn_seed_4'],
+        scenario_ids: ['scn_fixture_4'],
         failure_output: 'expected 404 got 200',
       });
       const fixDone = await call('wait_for_request', {
@@ -293,14 +293,14 @@ describe('Phase 2 real Pi worker execution', () => {
       expect(captured.prompt).toContain('There is NO application source code');
       expect(captured.prompt).toContain('Do NOT hardcode URLs');
       expect(captured.prompt).not.toContain('sk-provider-secret-123456');
-      expect(captured.prompt).not.toContain('demo-password');
-      expect(captured.prompt).not.toContain('demo-token');
-      expect(captured.prompt).not.toContain('demo@example.com');
+      expect(captured.prompt).not.toContain('fixture-password');
+      expect(captured.prompt).not.toContain('fixture-token');
+      expect(captured.prompt).not.toContain('fixture@example.com');
 
       const workspace = path.join(config.workspaceRoot, requestId);
       expect(fs.existsSync(path.join(workspace, 'src'))).toBe(false);
       const files = listFilesRecursive(workspace);
-      expect(files.some((file) => file.includes('demo-app'))).toBe(false);
+      expect(files.some((file) => file.includes('test-app'))).toBe(false);
       expect(files.some((file) => file.endsWith('src/app.js'))).toBe(false);
       expect(files).toContain('test_assets.yaml');
       expect(files).toContain('playwright.config.ts');
@@ -326,9 +326,9 @@ describe('Phase 2 real Pi worker execution', () => {
         resultJson,
       ].join('\n');
       expect(allPersisted).not.toContain('sk-provider-secret-123456');
-      expect(allPersisted).not.toContain('demo-password');
-      expect(allPersisted).not.toContain('demo-token');
-      expect(allPersisted).not.toContain('demo@example.com');
+      expect(allPersisted).not.toContain('fixture-password');
+      expect(allPersisted).not.toContain('fixture-token');
+      expect(allPersisted).not.toContain('fixture@example.com');
     },
     20000,
   );
@@ -354,9 +354,9 @@ describe('Phase 2 real Pi worker execution', () => {
         'utf8',
       );
       expect(stderrLog).toContain('[REDACTED]');
-      expect(stderrLog).not.toContain('demo@example.com');
-      expect(stderrLog).not.toContain('demo-password');
-      expect(stderrLog).not.toContain('demo-token');
+      expect(stderrLog).not.toContain('fixture@example.com');
+      expect(stderrLog).not.toContain('fixture-password');
+      expect(stderrLog).not.toContain('fixture-token');
 
       process.env.FAKE_PI_MODE = 'result-secret';
       const resultLeakId = queuePlan(runtime, 1);
@@ -609,9 +609,9 @@ describe('Phase 2 real Pi worker execution', () => {
       process.env.FAKE_PI_MODE = 'success';
       runtime.startWorker();
       const request = createRequest(runtime.db, {
-        projectId: 'prj_demo_notes',
+        projectId: 'prj_test_app',
         kind: 'create_test',
-        input: { scenario_ids: ['scn_seed_5'], test_command: config.testCommand },
+        input: { scenario_ids: ['scn_fixture_5'], test_command: config.testCommand },
         maxAttempts: 1,
       });
       addEvent(runtime.db, request.id, 'request_created', 'Created by test');
@@ -621,7 +621,7 @@ describe('Phase 2 real Pi worker execution', () => {
         10000,
         'failed test run approved',
       );
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === request.id,
       );
       expect(runs).toHaveLength(1);
@@ -633,7 +633,7 @@ describe('Phase 2 real Pi worker execution', () => {
       expect(runs[0].durationMs).toBeGreaterThanOrEqual(0);
       expect(runs[0].results).toEqual([]);
 
-      const scenario = getScenarioWithCoverage(runtime.db, 'prj_demo_notes', 'scn_seed_5')!;
+      const scenario = getScenarioWithCoverage(runtime.db, 'prj_test_app', 'scn_fixture_5')!;
       expect(scenario.links.some((link) => link.testFile === `tests/generated-${request.id}.spec.ts`)).toBe(
         true,
       );
@@ -667,7 +667,7 @@ describe('Phase 2 real Pi worker execution', () => {
         10000,
         'test timeout run approved',
       );
-      const runs = getTestRuns(runtime.db, 'prj_demo_notes', 50).filter(
+      const runs = getTestRuns(runtime.db, 'prj_test_app', 50).filter(
         (run) => run.requestId === id,
       );
       expect(runs).toHaveLength(1);

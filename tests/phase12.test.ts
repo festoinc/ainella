@@ -163,8 +163,6 @@ function productionEnv(dir: string, overrides: Record<string, string> = {}): Rec
     UI_PASSWORD: 'phase12-real-ui-secret',
     MCP_AUTH_TOKEN: 'phase12-real-mcp-secret',
     PI_PROVIDER_API_KEY: 'phase12-real-provider-secret',
-    ALLOW_DEMO_MODE: 'false',
-    SEED_DEMO: 'false',
     ALLOW_INSECURE_MCP: 'false',
     TEST_ASSET_ALLOWED_HOSTS: '',
     DB_PATH: path.join(dir, 'manager.sqlite'),
@@ -173,7 +171,7 @@ function productionEnv(dir: string, overrides: Record<string, string> = {}): Rec
     PI_COMMAND: FAKE_PI_PATH,
     WORKER_ENABLED: 'false',
     TEST_REPO_PATH: path.join(dir, 'test-repo'),
-    TEST_REPO_TEMPLATE_PATH: path.resolve('fixtures/demo-e2e'),
+    TEST_REPO_TEMPLATE_PATH: path.resolve('fixtures/e2e-template'),
     WORKSPACE_ROOT: path.join(dir, 'workspaces'),
     REVIEW_WORKSPACE_ROOT: path.join(dir, 'review-workspaces'),
     DELIVERY_MODE: 'local',
@@ -188,7 +186,7 @@ function productionEnv(dir: string, overrides: Record<string, string> = {}): Rec
 describe('Phase 12 settings persistence, seed/bootstrap semantics and migration', () => {
   it('seeds allowed hosts from bootstrap env on a fresh DB and reports canonical hosts/usage/source', async () => {
     const { runtime } = await createTestRuntime({
-      testAssetAllowedHosts: ['Demo-App', '*.Example.COM', '.Legacy.Example'],
+      testAssetAllowedHosts: ['Test-App', '*.Example.COM', '.Legacy.Example'],
       testAssetAllowedHostsSource: 'env',
       workerEnabled: false,
     });
@@ -198,9 +196,9 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body).toEqual({
-      allowedHosts: ['demo-app', '*.example.com', '*.legacy.example'],
+      allowedHosts: ['test-app', '*.example.com', '*.legacy.example'],
       usage: [
-        { host: 'demo-app', assetIds: ['demo-ui', 'demo-api'] },
+        { host: 'test-app', assetIds: ['test-ui', 'test-api'] },
         { host: '*.example.com', assetIds: [] },
         { host: '*.legacy.example', assetIds: [] },
       ],
@@ -210,7 +208,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     const row = getSetting(runtime.db, ALLOWED_HOSTS_SETTING_KEY);
     expect(row).toBeTruthy();
     expect(JSON.parse(row!.valueJson)).toEqual([
-      'demo-app',
+      'test-app',
       '*.example.com',
       '*.legacy.example',
     ]);
@@ -218,13 +216,13 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       'env',
     );
     expect(runtime.config.testAssetAllowedHosts).toEqual([
-      'demo-app',
+      'test-app',
       '*.example.com',
       '*.legacy.example',
     ]);
   });
 
-  it('uses non-production demo defaults with source=default when bootstrap env is empty', async () => {
+  it('uses non-production localhost defaults with source=default when bootstrap env is empty', async () => {
     const { runtime } = await createTestRuntime({
       nodeEnv: 'test',
       testAssetAllowedHosts: [],
@@ -243,7 +241,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     const dir = tempDir();
     const config1 = makeConfig({
       dbPath: path.join(dir, 'manager.sqlite'),
-      testAssetAllowedHosts: ['demo-app'],
+      testAssetAllowedHosts: ['test-app'],
       testAssetAllowedHostsSource: 'env',
       workerEnabled: false,
     }).config;
@@ -255,7 +253,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       const get1 = (await (
         await fetch(`${base1}/api/settings/allowed-hosts`, { headers: authHeaders() })
       ).json()) as any;
-      expect(get1.allowedHosts).toEqual(['demo-app', 'added.example.com', '*.wild.example']);
+      expect(get1.allowedHosts).toEqual(['test-app', 'added.example.com', '*.wild.example']);
       expect(get1.source).toBe('settings');
     } finally {
       await runtime1.stop();
@@ -274,15 +272,15 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       const get2 = (await (
         await fetch(`${base2}/api/settings/allowed-hosts`, { headers: authHeaders() })
       ).json()) as any;
-      expect(get2.allowedHosts).toEqual(['demo-app', 'added.example.com', '*.wild.example']);
+      expect(get2.allowedHosts).toEqual(['test-app', 'added.example.com', '*.wild.example']);
       expect(get2.source).toBe('settings');
       expect(runtime2.config.testAssetAllowedHosts).toEqual([
-        'demo-app',
+        'test-app',
         'added.example.com',
         '*.wild.example',
       ]);
       expect(getEffectiveAllowedHosts(runtime2.config)).toEqual([
-        'demo-app',
+        'test-app',
         'added.example.com',
         '*.wild.example',
       ]);
@@ -295,11 +293,9 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     const freshDir = tempDir('ainella-phase12-prod-fresh-');
     const freshConfig = makeConfig({
       nodeEnv: 'production',
-      allowDemoMode: false,
       uiPassword: 'phase12-real-ui-secret',
       mcpAuthToken: 'phase12-real-mcp-secret',
       piProviderApiKey: 'phase12-real-provider-secret',
-      seedDemo: false,
       testAssetAllowedHosts: [],
       testAssetAllowedHostsSource: 'unset',
       dbPath: path.join(freshDir, 'manager.sqlite'),
@@ -308,7 +304,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     expect(() => createRuntime(freshConfig.config)).toThrow(/TEST_ASSET_ALLOWED_HOSTS/);
     expect(() => createRuntime(freshConfig.config)).toThrow(/fresh database bootstrap/i);
 
-    // Seed an existing DB non-production with default demo hosts, stop, then start
+    // Bootstrap an existing DB non-production with explicit hosts, stop, then start
     // production with empty TEST_ASSET_ALLOWED_HOSTS via loadConfig.
     const dir = tempDir('ainella-phase12-prod-existing-');
     const seedConfig = makeConfig({
@@ -319,7 +315,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       testAssetsPath: path.join(dir, 'test-repo', 'test_assets.yaml'),
       workspaceRoot: path.join(dir, 'workspaces'),
       reviewWorkspaceRoot: path.join(dir, 'review-workspaces'),
-      testAssetAllowedHosts: ['demo-app', 'localhost', '127.0.0.1'],
+      testAssetAllowedHosts: ['test-app', 'localhost', '127.0.0.1'],
       testAssetAllowedHostsSource: 'env',
       workerEnabled: false,
     }).config;
@@ -336,7 +332,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       const body = (await (
         await fetch(`${base}/api/settings/allowed-hosts`, { headers: authHeaders({}, TEST_UI_USERNAME, 'phase12-real-ui-secret') })
       ).json()) as any;
-      expect(body.allowedHosts).toEqual(['demo-app', 'localhost', '127.0.0.1']);
+      expect(body.allowedHosts).toEqual(['test-app', 'localhost', '127.0.0.1']);
       expect(body.source).toBe('env');
     } finally {
       await productionRuntime.stop();
@@ -356,7 +352,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
     db.close();
     const cases: Array<{ raw: string; pattern: RegExp }> = [
       { raw: '{not json', pattern: /not valid JSON/ },
-      { raw: '{"hosts":["demo-app"]}', pattern: /expected a JSON array/ },
+      { raw: '{"hosts":["test-app"]}', pattern: /expected a JSON array/ },
       { raw: '["http://evil.example"]', pattern: /Invalid persisted settings\.allowed_hosts/ },
       { raw: '[123]', pattern: /all entries must be strings/ },
     ];
@@ -371,7 +367,7 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       handle.close();
       const cfg = makeConfig({
         dbPath,
-        testAssetAllowedHosts: ['demo-app'],
+        testAssetAllowedHosts: ['test-app'],
         testAssetAllowedHostsSource: 'env',
         workerEnabled: false,
       }).config;
@@ -454,9 +450,9 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       migrated.prepare('PRAGMA table_info(settings)').all() as Array<{ name: string }>
     ).map((column) => column.name);
     expect(columns).toEqual(['key', 'value_json', 'updated_at']);
-    setSetting(migrated, ALLOWED_HOSTS_SETTING_KEY, ['demo-app']);
+    setSetting(migrated, ALLOWED_HOSTS_SETTING_KEY, ['test-app']);
     expect(JSON.parse(getSetting(migrated, ALLOWED_HOSTS_SETTING_KEY)!.valueJson)).toEqual([
-      'demo-app',
+      'test-app',
     ]);
     migrated.close();
   });
@@ -539,12 +535,12 @@ describe('Phase 12 Settings API auth, validation, conflicts, rate limits, SSE an
     }
 
     // In-use canonical test asset host deletion -> 409 CONFLICT with details.
-    const inUse = await deleteHost(base, 'demo-app');
+    const inUse = await deleteHost(base, 'test-app');
     expect(inUse.status).toBe(409);
     const inUseError = await apiError(inUse);
     expect(inUseError.code).toBe('CONFLICT');
-    expect(inUseError.details).toMatchObject({ host: 'demo-app' });
-    expect(inUseError.details.assetIds).toEqual(expect.arrayContaining(['demo-ui', 'demo-api']));
+    expect(inUseError.details).toMatchObject({ host: 'test-app' });
+    expect(inUseError.details.assetIds).toEqual(expect.arrayContaining(['test-ui', 'test-api']));
 
     // Unknown valid host -> NOT_FOUND.
     const missing = await deleteHost(base, 'missing.example.com');
@@ -718,7 +714,7 @@ describe('Phase 12 dynamic allowlist enforcement without restart', () => {
           {
             id: 'wildcard-sub-api',
             type: 'api',
-            url: 'http://demo-stable.therevpal.com:3100',
+            url: 'http://api.therevpal.com:3100',
             credentials: {},
           },
         ],
@@ -791,21 +787,21 @@ describe('Phase 12 dynamic allowlist enforcement without restart', () => {
     const preparedAfterAdd = prepareWorkspace(config, 'req_phase12_ws_added_again');
     expect(preparedAfterAdd.testAssetsPath).toContain('req_phase12_ws_added_again');
 
-    // Restore demo canonical assets so subsequent cleanup/reads stay valid.
+    // Restore generic fixture canonical assets so subsequent cleanup/reads stay valid.
     writeTestAssetsFileAtomic(
       config.testAssetsPath,
       {
         version: 1,
         assets: [
           {
-            id: 'restored-demo',
+            id: 'restored-test',
             type: 'api',
-            url: 'http://demo-app:3100',
+            url: 'http://test-app:3100',
             credentials: {},
           },
         ],
       },
-      ['demo-app'],
+      ['test-app'],
     );
   });
 });
@@ -837,9 +833,9 @@ describe('Phase 12 UI wiring, docs, env and Compose', () => {
     );
     for (const fragment of [
       'Allowed Test Asset Hosts',
-      '*.therevpal.com',
-      'demo-stable.therevpal.com',
-      'therevpal.com',
+      '*.example.com',
+      'api.example.com',
+      'example.com',
       'Wildcard',
       'Exact',
       'In use',
@@ -887,7 +883,7 @@ describe('Phase 12 UI wiring, docs, env and Compose', () => {
     const installationDoc = fs.readFileSync(path.resolve('docs/INSTALLATION.md'), 'utf8');
     expect(installationDoc).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
     expect(installationDoc).toContain('TEST_ASSET_ALLOWED_HOSTS');
-    expect(installationDoc).toContain('*.therevpal.com');
+    expect(installationDoc).toContain('*.example.com');
 
     const securityDoc = fs.readFileSync(path.resolve('docs/SECURITY_REVIEW.md'), 'utf8');
     expect(securityDoc).toContain('current version 8');

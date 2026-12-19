@@ -114,7 +114,7 @@ function submitRequest(
   maxAttempts = 1,
 ): string {
   const request = createRequest(runtime.db, {
-    projectId: 'prj_demo_notes',
+    projectId: 'prj_test_app',
     kind: kind as any,
     input,
     maxAttempts,
@@ -233,7 +233,7 @@ describe('Phase 6 local delivery mode', () => {
     });
     const base = await startServer(runtime);
     runtime.startWorker();
-    const requestId = submitCreateTest(runtime, 'scn_seed_5');
+    const requestId = submitCreateTest(runtime, 'scn_fixture_5');
     const done = await waitTerminal(runtime, requestId);
 
     expect(done.status).toBe('approved');
@@ -313,12 +313,12 @@ describe('Phase 6 local delivery mode', () => {
       maxAttempts: 1,
     });
     runtime.startWorker();
-    const firstId = submitCreateTest(runtime, 'scn_seed_5');
+    const firstId = submitCreateTest(runtime, 'scn_fixture_5');
     const first = await waitTerminal(runtime, firstId);
     expect(first.status).toBe('approved');
     expect(first.deliveryStatus).toBe('local_merged');
 
-    const secondId = submitCreateTest(runtime, 'scn_seed_6');
+    const secondId = submitCreateTest(runtime, 'scn_fixture_6');
     const second = await waitTerminal(runtime, secondId);
     expect(second.status).toBe('approved');
     expect(second.deliveryStatus).toBe('local_merged');
@@ -357,7 +357,7 @@ describe('Phase 6 local delivery mode', () => {
     runtime.startWorker();
     const initialMain = git(config.testRepoPath, ['rev-parse', 'refs/heads/main']);
 
-    const rejectedId = submitCreateTest(runtime, 'scn_seed_5');
+    const rejectedId = submitCreateTest(runtime, 'scn_fixture_5');
     const rejected = await waitTerminal(runtime, rejectedId);
     expect(rejected.status).toBe('rejected');
     expect(rejected.commitSha).toBeTruthy();
@@ -370,7 +370,7 @@ describe('Phase 6 local delivery mode', () => {
       'delivery_completed',
     );
 
-    const changesId = submitCreateTest(runtime, 'scn_seed_6');
+    const changesId = submitCreateTest(runtime, 'scn_fixture_6');
     const changes = await waitTerminal(runtime, changesId);
     expect(changes.status).toBe('rejected');
     expect(changes.commitSha).toBeTruthy();
@@ -392,7 +392,7 @@ describe('Phase 6 local delivery mode', () => {
       { verdict: 'approved', summary: 'Final attempt approved' },
     ]);
     runtime.startWorker();
-    const requestId = submitCreateTest(runtime, 'scn_seed_5', 2);
+    const requestId = submitCreateTest(runtime, 'scn_fixture_5', 2);
     const done = await waitTerminal(runtime, requestId);
 
     expect(done.status).toBe('approved');
@@ -462,7 +462,7 @@ describe('Phase 6 local delivery mode', () => {
       },
     ]);
     runtime.startWorker();
-    const requestId = submitCreateTest(runtime, 'scn_seed_5');
+    const requestId = submitCreateTest(runtime, 'scn_fixture_5');
     const done = await waitTerminal(runtime, requestId);
 
     expect(done.status).toBe('failed');
@@ -565,7 +565,7 @@ describe('Phase 6 remote delivery mode', () => {
     const base = await startServer(runtime);
     runtime.startWorker();
 
-    const firstId = submitCreateTest(runtime, 'scn_seed_5');
+    const firstId = submitCreateTest(runtime, 'scn_fixture_5');
     const first = await waitTerminal(runtime, firstId);
     expect(first.status).toBe('approved');
     expect(first.deliveryMode).toBe('remote');
@@ -616,7 +616,7 @@ describe('Phase 6 remote delivery mode', () => {
     expect(overview.config.deliveryRemote).toBe(sanitizeRemoteUrl(remotePath));
 
     // Second request must branch from the updated origin/main containing the first push.
-    const secondId = submitCreateTest(runtime, 'scn_seed_6');
+    const secondId = submitCreateTest(runtime, 'scn_fixture_6');
     const second = await waitTerminal(runtime, secondId);
     expect(second.status).toBe('approved');
     expect(second.deliveryStatus).toBe('remote_pushed');
@@ -666,7 +666,7 @@ describe('Phase 6 remote delivery mode', () => {
       },
     ]);
     runtime.startWorker();
-    const requestId = submitCreateTest(runtime, 'scn_seed_5');
+    const requestId = submitCreateTest(runtime, 'scn_fixture_5');
     const done = await waitTerminal(runtime, requestId);
     const advanceSha = git(seedDir, ['rev-parse', 'HEAD']);
 
@@ -719,7 +719,7 @@ describe('Phase 6 remote delivery mode', () => {
       testRepoRemoteUrl: remotePath,
     });
     runtime.startWorker();
-    const requestId = submitCreateTest(runtime, 'scn_seed_5');
+    const requestId = submitCreateTest(runtime, 'scn_fixture_5');
     const done = await waitTerminal(runtime, requestId);
 
     expect(done.status).toBe('failed');

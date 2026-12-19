@@ -180,22 +180,7 @@ export function serializeTestAssetsYaml(
 export function defaultTestAssets(): TestAssetsConfig {
   return {
     version: 1,
-    assets: [
-      {
-        id: 'demo-ui',
-        label: 'Demo Notes UI',
-        type: 'ui',
-        url: 'http://demo-app:3100',
-        credentials: { username: 'demo@example.com', password: 'demo-password' },
-      },
-      {
-        id: 'demo-api',
-        label: 'Demo Notes API',
-        type: 'api',
-        url: 'http://demo-app:3100',
-        credentials: { token: 'demo-token' },
-      },
-    ],
+    assets: [],
   };
 }
 

@@ -5,3 +5,7 @@ data
 *.log
 .DS_Store
 .local
+fixtures/e2e-template/test_assets.yaml
+fixtures/e2e-template/node_modules
+fixtures/e2e-template/test-results
+fixtures/e2e-template/playwright-report

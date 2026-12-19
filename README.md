@@ -63,7 +63,7 @@ Ainella packages the basic QA tools teams usually spend days wiring together:
 
 Start with these two guides:
 
-- **[Installation Guide](docs/INSTALLATION.md)** — complete setup process for Docker/demo, production/GHCR, local development, remote delivery, and details for every environment variable.
+- **[Installation Guide](docs/INSTALLATION.md)** — complete setup process for Docker/production, local development, remote delivery, and details for every environment variable.
 - **[Technical Details & Architecture](docs/TECH_DETAILS.md)** — MCP tools, worker/architect pipeline, persistence/schema, security/isolation boundaries, delivery modes, observability, testing, and limitations.
 
 More operational references:
