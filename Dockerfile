@@ -17,6 +17,8 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim AS runtime
 
+LABEL org.opencontainers.image.licenses="Elastic-2.0"
+
 WORKDIR /app
 
 RUN apt-get update \

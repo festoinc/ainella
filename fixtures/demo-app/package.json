@@ -7,5 +7,6 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test tests/*.test.js"
-  }
+  },
+  "license": "Elastic-2.0"
 }

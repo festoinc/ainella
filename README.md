@@ -74,4 +74,4 @@ More operational references:
 
 ## License
 
-MIT
+Ainella is source-available under the **Elastic License 2.0 (ELv2)**. See [LICENSE](LICENSE) for the full license text.

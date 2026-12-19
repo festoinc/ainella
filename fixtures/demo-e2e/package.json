@@ -10,5 +10,6 @@
   "dependencies": {
     "@playwright/test": "1.66.0",
     "yaml": "^2.9.1"
-  }
+  },
+  "license": "Elastic-2.0"
 }

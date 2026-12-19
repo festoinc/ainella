@@ -115,6 +115,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/ainella
+          labels: |
+            org.opencontainers.image.licenses=Elastic-2.0
           tags: |
             type=sha,format=long,prefix=sha-
             type=ref,event=tag
