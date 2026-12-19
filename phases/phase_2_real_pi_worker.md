@@ -17,7 +17,7 @@ Replace the demo mock worker with a real Pi CLI worker, running Playwright E2E t
   - `plan_scenario`
   - `create_test`
   - `fix_tests`
-  - `save_project_description`
+  - `update_project_description`
 - Run the configured project test command and store raw output; per-test parsing and accurate coverage updates remain Phase 5.
 - One worker job at a time; default worker timeout is **30 minutes**.
 - YOLO permissions inside the manager container; do not disable Pi tools, extensions, skills, MCP or prompt templates.
@@ -232,7 +232,7 @@ Job-specific expectations:
 - `plan_scenario`: scenarios with title, description, mode, surface (`ui`/`api`), contract steps/preconditions/expected result, source refs/evidence/open questions. Phase 2 uses basic prompts; Phase 4 refines TDD vs Direct Testing behavior.
 - `create_test`: Playwright test changes, summary, target scenario ids, changed test files.
 - `fix_tests`: repaired test changes, summary, commands run.
-- `save_project_description`: structured content object + markdown.
+- `update_project_description`: structured content object + markdown.
 
 ## Raw test execution
 

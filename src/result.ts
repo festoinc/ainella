@@ -191,10 +191,10 @@ export function validateWorkerResult(
     }
   }
 
-  if (request.kind === 'save_project_description') {
+  if (request.kind === 'update_project_description') {
     if (!result.description) {
       throw new ResultValidationError(
-        'result.json for save_project_description must include a description object',
+        'result.json for update_project_description must include a description object',
       );
     }
   }

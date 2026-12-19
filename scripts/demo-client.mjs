@@ -74,10 +74,20 @@ if (fresh.length > 0) {
   });
 }
 
-await submitAndWait('save_project_description', {
+const currentDescription = await call('get_project_description', {});
+console.log(
+  `→ get_project_description: ${currentDescription.project_name} (updated ${currentDescription.description_updated_at || 'never'})`,
+);
+
+await submitAndWait('update_project_description', {
   raw_input:
     'My Notes App\n- manage personal notes\n- expose a small JSON API\nMust reject empty titles\nBuilt with Node and SQLite\nTest with npm test',
 });
+
+const updatedDescription = await call('get_project_description', {});
+console.log(
+  `→ get_project_description after update: ${updatedDescription.project_name} (updated ${updatedDescription.description_updated_at || 'never'})`,
+);
 
 console.log('\nDemo calls complete. Refresh the dashboard to see the new scenarios, current project description and latest-only update.');
 await client.close();

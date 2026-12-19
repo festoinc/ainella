@@ -6,7 +6,7 @@ Make the remote MCP and dashboard API production-ready: strong input validation,
 
 ## Decisions locked
 
-- **Idempotency:** optional client `idempotency_key` on job-creating MCP tools (`plan_scenario`, `create_test`, `fix_tests`, `save_project_description`) only. Key 1–200 characters, unique per project + tool/kind, retained with the request (no TTL). Same key + same canonical arguments replays the existing request without creating a duplicate job/event; same key + different arguments returns `IDEMPOTENCY_CONFLICT` with the existing `request_id`. `delete_scenarios` does not take an idempotency key.
+- **Idempotency:** optional client `idempotency_key` on job-creating MCP tools (`plan_scenario`, `create_test`, `fix_tests`, `update_project_description`) only. Key 1–200 characters, unique per project + tool/kind, retained with the request (no TTL). Same key + same canonical arguments replays the existing request without creating a duplicate job/event; same key + different arguments returns `IDEMPOTENCY_CONFLICT` with the existing `request_id`. `delete_scenarios` does not take an idempotency key.
 - **Structured errors:** standardize HTTP API and MCP tool errors on `{ error: { code, message, details? } }` with stable codes and consistent HTTP status mapping. Update dashboard error parsing and tests. Transport-level `/mcp` JSON-RPC errors (auth/method/rate-limit) remain JSON-RPC error envelopes with proper HTTP status.
 - **Pagination:** cursor-based opaque pagination (`limit` + `cursor`) returning existing array fields plus `next_cursor` and `has_more`. Cover MCP `list_requests`, `list_scenarios` and HTTP `/api/scenarios`, `/api/requests`, `/api/test-runs`, `/api/artifacts`. Defaults: 20 where currently 20; other list endpoints default 50; max 100. Invalid limits/cursors return `VALIDATION_ERROR`.
 - **Rate limits:** in-memory per-client sliding/fixed-window limits for single-instance manager, keyed by authenticated principal/token + client IP with configurable `TRUST_PROXY`. Separate configurable buckets for `/mcp`, `/api`, and Test Assets writes; `/healthz` exempt. Return HTTP `429`, `Retry-After`, and `RATE_LIMITED` error. Defaults: MCP 120/min, API 300/min, Test Assets writes 30/min; env-configurable and disableable for tests/dev.
@@ -76,7 +76,7 @@ Schema/migration:
 - Add partial unique index on `(project_id, idempotency_tool, idempotency_key)` where key is not null.
 - Migration must be safe for existing DBs/rows; old requests have null idempotency fields.
 
-Behavior for `plan_scenario`, `create_test`, `fix_tests`, `save_project_description`:
+Behavior for `plan_scenario`, `create_test`, `fix_tests`, `update_project_description`:
 
 - Compute canonical request fingerprint (stable deep-sorted JSON, SHA-256) from the normalized tool arguments excluding `idempotency_key`.
 - In a transaction: look up existing row by project + tool + key.
@@ -172,7 +172,7 @@ Add `tests/phase8.test.ts` plus update helpers/existing tests for new error enve
    - Error messages redact secrets/credentials.
 2. Idempotency:
    - same key + same args returns same `request_id` with `idempotent_replay: true`, no duplicate request/event; different args → `IDEMPOTENCY_CONFLICT` with existing request_id; independent across tools/projects; key length/non-empty validation; persisted across restart/recovery; existing requests without keys unaffected.
-   - test across `plan_scenario`, `create_test`, `fix_tests`, `save_project_description`; `delete_scenarios` unchanged.
+   - test across `plan_scenario`, `create_test`, `fix_tests`, `update_project_description`; `delete_scenarios` unchanged.
 3. Pagination:
    - MCP `list_requests`, `list_scenarios` and HTTP `/api/scenarios`, `/api/requests`, `/api/test-runs`, `/api/artifacts` with seed > page size: pages disjoint/complete, `next_cursor`/`has_more` accurate, existing array keys preserved, filters + cursor combine, invalid cursor/limit errors, default/max caps.
 4. Rate limits:

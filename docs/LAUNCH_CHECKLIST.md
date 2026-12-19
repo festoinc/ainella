@@ -46,9 +46,9 @@ Record owner/date/evidence for each item. All critical items must be checked bef
 
 ## Quality and security sign-off
 
-- [ ] `npm run typecheck`, `npm test` (Phase 2–12), `npm run build`, `docker compose -f docker-compose.prod.yml config`, `scripts/ci.sh`, `scripts/security-check.mjs` all pass.
-- [ ] Phase 11 deterministic load/failure suite green (worker concurrency 1, concurrent MCP/idempotency, pagination/filter, rate limits, shutdown/crash recovery, delivery failure evidence, SSE/artifact cleanup, DB/artifact failure paths) and Phase 12 Settings/allowed-hosts suite green (persistence/restart, env seed vs persisted authority, dynamic Test Assets/workspace validation, v6→v7 migration, rate limit/SSE/audit, Settings UI build).
-- [ ] `docs/SECURITY_REVIEW.md` reviewed; residual risks accepted (single instance, in-memory rate limit, best-effort DNS SSRF, no egress firewall, Pi YOLO container boundary, no built-in backup encryption, no automatic remote-delivery retry).
+- [ ] `npm run typecheck`, `npm test` (Phase 2–13), `npm run build`, `docker compose -f docker-compose.prod.yml config`, `scripts/ci.sh`, `scripts/security-check.mjs` all pass.
+- [ ] Phase 11 deterministic load/failure suite green (worker concurrency 1, concurrent MCP/idempotency, pagination/filter, rate limits, shutdown/crash recovery, delivery failure evidence, SSE/artifact cleanup, DB/artifact failure paths), Phase 12 Settings/allowed-hosts suite green (persistence/restart, env seed vs persisted authority, dynamic Test Assets/workspace validation, v6/v7→v8 migration, rate limit/SSE/audit, Settings UI build), and Phase 13 project-description lifecycle suite green (get/update description, rename absence of old MCP tool, migration preserving historical data/idempotency, static usage guidance, worker/architect prompts, UI kind/label wiring).
+- [ ] `docs/SECURITY_REVIEW.md` reviewed; residual risks accepted (single instance, in-memory rate limit, best-effort DNS SSRF, no egress firewall, Pi YOLO container boundary, no built-in backup encryption, no automatic remote-delivery retry, latest-only description with no version history).
 - [ ] Optional external container/dependency scan/penetration test completed or explicitly deferred by owner.
 
 ## Sign-off

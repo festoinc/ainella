@@ -170,7 +170,7 @@ describe('Phase 3 real Pi architect review loop', () => {
       });
       expect(fixDone.status).toBe('approved');
 
-      const desc = await call('save_project_description', {
+      const desc = await call('update_project_description', {
         raw_input: 'My Notes App\n- manage notes\nBuilt with Node',
       });
       const descDone = await call('wait_for_request', {

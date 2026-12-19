@@ -288,7 +288,7 @@ describe('Phase 8 config validation and structured errors', () => {
       'plan_scenario',
       'create_test',
       'fix_tests',
-      'save_project_description',
+      'update_project_description',
     ]) {
       expect(
         Object.keys((byName.get(toolName) as any).inputSchema.properties || {}),
@@ -369,7 +369,7 @@ describe('Phase 8 idempotency', () => {
         different: { failure_output: 'expected 404 got 200 idem v2' },
       },
       {
-        tool: 'save_project_description',
+        tool: 'update_project_description',
         args: { raw_input: 'Idempotent project notes' },
         different: { raw_input: 'Idempotent project notes v2' },
       },

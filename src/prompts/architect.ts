@@ -70,10 +70,11 @@ ${updateRule}`;
 - The test command result and local commit support the claimed fix.
 - No credential leakage or hidden hardcoded secrets.`;
   }
-  if (request.kind === 'save_project_description') {
-    return `Review criteria for save_project_description:
+  if (request.kind === 'update_project_description') {
+    return `Review criteria for update_project_description:
 - Structured content and markdown faithfully reflect the latest raw input and project facts without inventing requirements.
-- The project description is latest-only: the saved description replaces the current one and no version numbering or old description history is produced or referenced.`;
+- The description stays plain-language managerial context (no selectors, routes, test code, technical implementation steps or credentials/secrets).
+- The project description is latest-only: the updated description replaces the current one and no version numbering or old description history is produced or referenced.`;
   }
   return `Review criteria for ${request.kind}: validate the result against the request and repository evidence.`;
 }

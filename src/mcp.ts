@@ -346,22 +346,48 @@ export function createManagerMcpServer(deps: McpDeps): McpServer {
   );
 
   registerTool(
-    'save_project_description',
+    'get_project_description',
     {
-      title: 'Save project description',
+      title: 'Get project description',
       description:
-        'Queue a job that takes raw user notes, structures them into the latest project description, has the architect verify fidelity, and replaces the current project description (no version history). Supports optional idempotency_key for safe retries.',
+        'Read the current single latest-only project description, structured content and timestamps without creating a request or changing data.',
+      inputSchema: {},
+    },
+    async () => {
+      const project = getFirstProject(db);
+      if (!project) {
+        throw new AppError('NOT_FOUND', 'No project configured.');
+      }
+      return jsonResult({
+        project_id: project.id,
+        project_name: project.name,
+        description_md: project.descriptionMd,
+        description_content: project.descriptionContent,
+        description_updated_at: project.descriptionUpdatedAt,
+        updated_at: project.updatedAt,
+      });
+    },
+  );
+
+  registerTool(
+    'update_project_description',
+    {
+      title: 'Update project description',
+      description:
+        'Queue a job that takes plain-language managerial notes (important business rules, terminology, constraints, acceptance criteria, domain knowledge, conventions or discovered behavior), structures them into the updated project description, has the architect verify fidelity, and replaces the current project description (single latest-only, no version history). Do not include selectors, routes, test code, technical implementation details or credentials/secrets. Read the current description with get_project_description first if useful. Supports optional idempotency_key for safe retries.',
       inputSchema: {
         raw_input: z
           .string()
           .max(100_000)
           .refine((value) => value.trim().length > 0, 'Raw project notes must be non-empty')
-          .describe('Raw user notes describing the project'),
+          .describe(
+            'Plain-language managerial notes describing important business rules, terminology, constraints, acceptance criteria, domain knowledge, conventions or discovered behavior; never selectors, routes, test code, technical steps or secrets',
+          ),
         idempotency_key: idempotencyKeySchema,
       },
     },
     async ({ raw_input, idempotency_key }: any) => {
-      return submit('save_project_description', { raw_input }, null, idempotency_key);
+      return submit('update_project_description', { raw_input }, null, idempotency_key);
     },
   );
 

@@ -602,6 +602,7 @@ describe('Phase 11 schema versioning and migrations', () => {
         'request_idempotency',
         'test_run_stderr_duration',
         'settings_key_value',
+        'project_description_update_rename',
       ]),
     );
     expect(fs.existsSync(events[0].backupPath)).toBe(true);

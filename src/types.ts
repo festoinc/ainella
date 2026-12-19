@@ -2,7 +2,7 @@ export type RequestKind =
   | 'plan_scenario'
   | 'create_test'
   | 'fix_tests'
-  | 'save_project_description';
+  | 'update_project_description';
 
 export type ScenarioMode = 'tdd' | 'direct_testing';
 

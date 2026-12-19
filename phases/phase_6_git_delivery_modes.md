@@ -102,7 +102,7 @@ Recommended sequence:
    - keep `review_json`/approved review record, worker result, local branch/commit/workspace/artifacts in place
    - record `delivery_failed` event
    - do not auto-retry the worker/push and do not force-push
-5. If there is no commit / no test repo changes (e.g., plan_scenario with no tracked changes, save_project_description):
+5. If there is no commit / no test repo changes (e.g., plan_scenario with no tracked changes, update_project_description):
    - no merge/push is needed
    - delivery status is `not_applicable` / `no_changes`, request proceeds to `approved` if review approved.
 

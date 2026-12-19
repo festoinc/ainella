@@ -135,7 +135,7 @@ Remove version history and keep only the current project description.
 - Stop using/remove `project_description_versions` table.
 - Store the single current description on `projects` (e.g., `description_json`, `description_md`, `description_updated_at`; keep `description_md`).
 - On existing databases: migrate latest description content into project columns if needed, then drop `project_description_versions` / remove old rows so no historical versions remain.
-- On approved `save_project_description`:
+- On approved `update_project_description`:
   - replace `projects.description_json`, `projects.description_md`, `description_updated_at`
   - do not insert version rows; old descriptions are gone
   - preserve latest raw input only if needed in request input/result; no description history stored

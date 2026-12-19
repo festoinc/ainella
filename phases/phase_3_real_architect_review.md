@@ -144,7 +144,7 @@ The prompt must state:
   - `plan_scenario`: scenarios match requested mode/surface; contracts have clear preconditions, steps and expected result; TDD does not invent unsourced behavior; Direct Testing labels observed behavior vs assumptions; no edge-case/acceptance-criteria fields if removed from model; open questions are captured when needed.
   - `create_test`: Playwright tests cover the requested scenario IDs; UI uses UI asset URL/browser interactions; API uses API asset URL/HTTP requests; URLs and credentials come from `test_assets.yaml` at runtime; assertions are meaningful and would fail on incorrect behavior; no hardcoded secrets; tests are committed locally.
   - `fix_tests`: repair addresses the actual failure without weakening or deleting meaningful assertions; test command result and commit support the claimed fix; no credential leakage.
-  - `save_project_description`: structured content faithfully reflects raw input/project facts without inventing requirements; markdown matches structured content.
+  - `update_project_description`: structured content faithfully reflects raw input/project facts without inventing requirements; markdown matches structured content.
 - Shared checks:
   - result.json matches actual workspace changes/commit
   - test command raw output supports worker summary

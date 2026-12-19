@@ -219,7 +219,7 @@ export function openReadOnlyDb(dbPath: string): Db {
  * upgrades are forward-only; rollback policy is restoring the pre-migration
  * snapshot created automatically before pending migrations are applied.
  */
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 export const SCHEMA_VERSION_HISTORY: ReadonlyArray<{ version: number; name: string }> = [
   { version: 1, name: 'base_schema' },
@@ -229,6 +229,7 @@ export const SCHEMA_VERSION_HISTORY: ReadonlyArray<{ version: number; name: stri
   { version: 5, name: 'request_idempotency' },
   { version: 6, name: 'test_run_stderr_duration' },
   { version: 7, name: 'settings_key_value' },
+  { version: 8, name: 'project_description_update_rename' },
 ];
 
 export interface SchemaMigrationEvent {
@@ -351,6 +352,41 @@ const SCHEMA_MIGRATION_STEPS: Array<{ version: number; name: string; up: (db: Db
           updated_at TEXT NOT NULL
         );
       `);
+    },
+  },
+  {
+    version: 8,
+    name: 'project_description_update_rename',
+    up: (db) => {
+      // Rename the historical request kind and align persisted idempotency tool
+      // metadata so replay/conflict semantics keep working after the MCP tool rename.
+      db.prepare(
+        "UPDATE requests SET kind = 'update_project_description' WHERE kind = 'save_project_description'",
+      ).run();
+      const collidingRows = db
+        .prepare(
+          `SELECT r.id
+           FROM requests r
+           WHERE r.idempotency_tool = 'save_project_description'
+             AND r.idempotency_key IS NOT NULL
+             AND EXISTS (
+               SELECT 1 FROM requests other
+               WHERE other.id <> r.id
+                 AND other.project_id = r.project_id
+                 AND other.idempotency_tool = 'update_project_description'
+                 AND other.idempotency_key = r.idempotency_key
+             )`,
+        )
+        .all() as Array<{ id: string }>;
+      const clearIdempotency = db.prepare(
+        `UPDATE requests
+         SET idempotency_key = NULL, idempotency_tool = NULL, idempotency_hash = NULL
+         WHERE id = ?`,
+      );
+      for (const row of collidingRows) clearIdempotency.run(row.id);
+      db.prepare(
+        "UPDATE requests SET idempotency_tool = 'update_project_description' WHERE idempotency_tool = 'save_project_description'",
+      ).run();
     },
   },
 ];

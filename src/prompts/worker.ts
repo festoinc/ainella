@@ -77,9 +77,11 @@ ${updateTargetInstructions(request)}
 - When you return "tests" links for a scenario, they are the COMPLETE desired link set for that scenario and REPLACE all of its existing links. Include every link that should remain for each mentioned scenario using the exact relative testFile and exact Playwright test title; scenarios not mentioned keep their existing links untouched.`;
   }
 
-  if (request.kind === 'save_project_description') {
-    return `Job: save_project_description.
+  if (request.kind === 'update_project_description') {
+    return `Job: update_project_description.
 - Structure the raw user notes supplied below into a clear project description without inventing requirements.
+- Treat the raw notes as plain-language managerial input; never include selectors, routes, test code, technical implementation steps or credentials/secrets in the description.
+- Use the current latest-only project description as context if useful, and replace it with the structured result; do not create or reference version history or old description versions.
 - Write "description" as { "content": { ...structured object... }, "markdown": "# Project ..." } in result.json.
 - Suggested structured content keys: summary, goals, stack, constraints, testStrategy, glossary, sourceNotes.
 - Do not inspect application source code; it is absent from this workspace.`;
@@ -181,7 +183,7 @@ ${SHARED_RESULT_SHAPE}
 
 Requirements for result.json:
 - "summary" is required and must be a non-empty string.
-- Use "scenarios" for plan_scenario output, "tests" for create_test/fix_tests links, and "description" for save_project_description.
+- Use "scenarios" for plan_scenario output, "tests" for create_test/fix_tests links, and "description" for update_project_description.
 - For scenario contracts use fields: preconditions, steps, actions, expected_result, expected_results; optional arrays sourceRefs, evidence, openQuestions.
 - plan_scenario scenarios include mode "tdd" or "direct_testing" and surface "ui" or "api"; include "id" ONLY when updating an existing scenario requested via scenario_ids.
 - Keep "notes" as an array of short strings (no credentials).

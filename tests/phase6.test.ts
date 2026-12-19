@@ -752,7 +752,7 @@ describe('Phase 6 remote delivery mode', () => {
     runtime.startWorker();
     const requestId = submitRequest(
       runtime,
-      'save_project_description',
+      'update_project_description',
       { raw_input: 'My Notes App\n- manage notes\n- latest-only description' },
       1,
     );

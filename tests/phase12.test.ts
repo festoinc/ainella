@@ -420,16 +420,16 @@ describe('Phase 12 settings persistence, seed/bootstrap semantics and migration'
       now: () => new Date('2026-05-01T00:00:00.000Z'),
       onMigrationEvent: (event) => events.push(event),
     });
-    expect(CURRENT_SCHEMA_VERSION).toBe(7);
-    expect(getSchemaVersion(migrated)).toBe(7);
+    expect(CURRENT_SCHEMA_VERSION).toBe(8);
+    expect(getSchemaVersion(migrated)).toBe(8);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       event: 'schema_migrated',
       fromVersion: 6,
-      toVersion: 7,
-      steps: ['settings_key_value'],
+      toVersion: 8,
+      steps: ['settings_key_value', 'project_description_update_rename'],
     });
-    expect(path.basename(events[0].backupPath)).toMatch(/^pre-migration-v6-to-v7-/);
+    expect(path.basename(events[0].backupPath)).toMatch(/^pre-migration-v6-to-v8-/);
     expect(fs.existsSync(events[0].backupPath)).toBe(true);
 
     const snapshot = new Database(events[0].backupPath, { readonly: true });
@@ -878,18 +878,18 @@ describe('Phase 12 UI wiring, docs, env and Compose', () => {
     const readme = fs.readFileSync(path.resolve('README.md'), 'utf8');
     expect(readme).toMatch(/Settings tab & UI-managed allowed hosts/i);
     expect(readme).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
-    expect(readme).toContain('current version 7');
+    expect(readme).toContain('current version 8');
     expect(readme).toContain('settings.allowed_hosts');
     expect(readme).toContain('not the apex');
 
     const securityDoc = fs.readFileSync(path.resolve('docs/SECURITY_REVIEW.md'), 'utf8');
-    expect(securityDoc).toContain('current version 7');
+    expect(securityDoc).toContain('current version 8');
     expect(securityDoc).toContain('settings_audit');
     const deploymentDoc = fs.readFileSync(
       path.resolve('docs/PRODUCTION_DEPLOYMENT.md'),
       'utf8',
     );
-    expect(deploymentDoc).toContain('current version: 7');
+    expect(deploymentDoc).toContain('current version: 8');
     expect(deploymentDoc).toContain('RATE_LIMIT_SETTINGS_WRITES_PER_MINUTE');
     expect(deploymentDoc).toContain('settings.allowed_hosts');
   });

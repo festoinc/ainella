@@ -48,7 +48,7 @@ const REQUEST_KIND_OPTIONS: RequestKind[] = [
   'plan_scenario',
   'create_test',
   'fix_tests',
-  'save_project_description',
+  'update_project_description',
 ]
 
 export function RequestsPage({ onOpenRequest }: { onOpenRequest: (id: string) => void }) {

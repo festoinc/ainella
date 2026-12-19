@@ -14,7 +14,7 @@ export type RequestKind =
   | 'plan_scenario'
   | 'create_test'
   | 'fix_tests'
-  | 'save_project_description'
+  | 'update_project_description'
 
 export type DeliveryMode = 'local' | 'remote'
 
@@ -485,15 +485,17 @@ export async function apiDelete<T>(path: string): Promise<T> {
   return parseResponse<T>(res)
 }
 
-export function kindLabel(kind: RequestKind): string {
-  return (
-    {
-      plan_scenario: 'Plan scenario',
-      create_test: 'Create test',
-      fix_tests: 'Fix tests',
-      save_project_description: 'Project description',
-    }[kind] || kind
-  )
+export function kindLabel(kind: RequestKind | string): string {
+  const labels: Record<string, string> = {
+    plan_scenario: 'Plan scenario',
+    create_test: 'Create test',
+    fix_tests: 'Fix tests',
+    update_project_description: 'Update project description',
+  }
+  if (labels[kind]) return labels[kind]
+  // Legacy label fallback for pre-v8 cached/historical rows.
+  if (kind === 'save_project_description') return 'Update project description'
+  return kind
 }
 
 export function fmtDateTime(iso: string | null): string {

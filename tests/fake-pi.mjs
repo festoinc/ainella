@@ -244,7 +244,7 @@ function buildResult() {
     };
   }
 
-  if (requestKind === 'save_project_description') {
+  if (requestKind === 'update_project_description') {
     const requestInput = extractRequestInput(prompt);
     const rawInput = typeof requestInput.raw_input === 'string' ? requestInput.raw_input : '';
     return {

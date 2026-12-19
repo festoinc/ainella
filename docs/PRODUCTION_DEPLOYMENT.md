@@ -207,13 +207,15 @@ Enable with `systemctl enable --now ainella-backup.timer`. Copy/encrypt backup d
 
 ## 8. Schema migrations and rollback
 
-The manager tracks schema version in SQLite `PRAGMA user_version` (current version: 7; see `CURRENT_SCHEMA_VERSION`/`SCHEMA_VERSION_HISTORY` in `src/db.ts`). Migration v7 adds the generic `settings` table (`settings_key_value`) used for persisted allowed hosts; v6→v7 upgrades preserve data and create the pre-migration snapshot first. Migrations are forward-only and idempotent:
+Project description lifecycle (Phase 13): use MCP `get_project_description` (read-only, current single project description/content/timestamps, no side effects) before optionally updating it with `update_project_description` (plain-language managerial notes; worker structuring + architect fidelity review; replaces the single latest-only description with no versions/history; structured errors/idempotency preserved). The static `how_to_use_this_app` guide encourages saving important discoveries from planning/testing/review in plain language with no selectors/routes/test code/technical details/secrets.
+
+The manager tracks schema version in SQLite `PRAGMA user_version` (current version: 8; see `CURRENT_SCHEMA_VERSION`/`SCHEMA_VERSION_HISTORY` in `src/db.ts`). Migration v7 adds the generic `settings` table (`settings_key_value`) used for persisted allowed hosts; migration v8 (`project_description_update_rename`) rewrites historical `save_project_description` request kinds and their idempotency tool metadata to `update_project_description` while preserving request/result/review/artifact data and idempotency uniqueness. v6/v7→v8 upgrades preserve data and create the pre-migration snapshot first. Migrations are forward-only and idempotent:
 
 - New/empty DB initializes directly at the current version without a snapshot.
 - Opening an existing populated DB with `user_version < current` creates a consistent pre-migration snapshot at `<BACKUP_DIR>/pre-migration-v<from>-to-v<to>-<timestamp>.sqlite` (default `BACKUP_DIR` is `<dirname(DB_PATH)>/backups`, i.e. `/data/backups`) before any schema changes.
 - Snapshot failure aborts startup clearly before schema changes. Snapshot retention is bounded by `MIGRATION_BACKUP_RETENTION` (default 5, oldest pruned).
 - Pending steps run inside a transaction; on failure changes are rolled back and startup fails with a clear error naming the snapshot path. Refuses to open a DB from a newer unsupported schema version.
-- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets). On first startup after upgrading to v7, `settings.allowed_hosts` is seeded from `TEST_ASSET_ALLOWED_HOSTS` (or non-production demo default); existing persisted settings are not overwritten.
+- Version transitions are logged (`schema_migrated` event with from/to versions and backup path; no secrets). On first startup after upgrading past v7, `settings.allowed_hosts` is seeded from `TEST_ASSET_ALLOWED_HOSTS` (or non-production demo default) if absent; existing persisted settings are not overwritten.
 
 Rollback policy is **restore the pre-migration snapshot** (or a full backup): stop the manager, copy the `pre-migration-*.sqlite` snapshot over `/data/manager.sqlite` (remove `-wal`/`-shm`), start the previous image version. The restore CLI can also restore a full backup directory. Take an on-demand backup before upgrades, especially before a version tag deployment.
 

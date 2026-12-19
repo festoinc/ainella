@@ -224,7 +224,7 @@ describe('Phase 2 real Pi worker execution', () => {
         true,
       );
 
-      const desc = await call('save_project_description', {
+      const desc = await call('update_project_description', {
         raw_input: 'My Notes App\n- manage notes\nBuilt with Node',
       });
       const descDone = await call('wait_for_request', {

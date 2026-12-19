@@ -478,7 +478,7 @@ describe('Phase 4 planning modes and project context', () => {
       expect(tableExists()).toBeUndefined();
 
       const firstRaw = 'FIRST_RAW_DESCRIPTION_UNIQUE_ALPHA';
-      const first = await call('save_project_description', { raw_input: firstRaw });
+      const first = await call('update_project_description', { raw_input: firstRaw });
       const firstDone = await call('wait_for_request', {
         request_id: first.request_id,
         timeout_seconds: 15,
@@ -489,7 +489,7 @@ describe('Phase 4 planning modes and project context', () => {
       expect(firstOverview.project.descriptionMd).toContain(firstRaw);
 
       const secondRaw = 'SECOND_RAW_DESCRIPTION_UNIQUE_BETA';
-      const second = await call('save_project_description', { raw_input: secondRaw });
+      const second = await call('update_project_description', { raw_input: secondRaw });
       const secondDone = await call('wait_for_request', {
         request_id: second.request_id,
         timeout_seconds: 15,
